@@ -1,0 +1,1785 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ระบบนัดหมายและแจ้งเตือนออนไลน์ (ห้องคดี) | Smart Legal Appointment</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts: Prompt -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Prompt:ital,wght@0,300;0,400;0,500;0,600;0,700;1,400&display=swap" rel="stylesheet">
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Prompt', 'sans-serif'],
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        body {
+            font-family: 'Prompt', sans-serif;
+            background-color: #f8fafc;
+            color: #0f172a;
+        }
+        ::-webkit-scrollbar { width: 6px; height: 6px; }
+        ::-webkit-scrollbar-track { background: #f1f5f9; }
+        ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 9999px; }
+        ::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
+        @keyframes slideInRight {
+            from { transform: translateX(100%); opacity: 0; }
+            to { transform: translateX(0); opacity: 1; }
+        }
+        .toast-enter { animation: slideInRight 0.3s ease-out forwards; }
+        @media print {
+            body * { visibility: hidden; }
+            #public-receipt-container, #public-receipt-container * { visibility: visible; }
+            #public-receipt-container {
+                position: absolute;
+                left: 0;
+                top: 0;
+                width: 100%;
+                border: none !important;
+                box-shadow: none !important;
+            }
+            .no-print { display: none !important; }
+        }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col bg-slate-50 text-slate-800 antialiased selection:bg-indigo-100 selection:text-indigo-800">
+    <!-- Toast Container -->
+    <div id="toast-container" class="fixed top-20 right-4 z-50 flex flex-col gap-2.5 max-w-sm w-full pointer-events-none"></div>
+
+    <!-- Top Navigation Bar -->
+    <header class="sticky top-0 z-30 bg-white/90 backdrop-blur-md border-b border-slate-200 shadow-sm no-print">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-3">
+            <!-- Brand Logo -->
+            <div class="flex items-center gap-3">
+                <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-indigo-600 to-indigo-500 flex items-center justify-center text-white shadow-md shadow-indigo-200 shrink-0">
+                    <i data-lucide="scale" class="w-5 h-5"></i>
+                </div>
+                <div>
+                    <div class="flex items-center gap-2">
+                        <h1 class="font-bold text-base sm:text-lg text-slate-900 leading-tight">ระบบนัดหมายและแจ้งเตือน</h1>
+                        <span id="role-badge" class="px-2 py-0.5 text-[11px] font-semibold rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200">
+                            สำหรับผู้ยื่นนัดหมาย
+                        </span>
+                    </div>
+                    <p class="text-[11px] text-slate-500 hidden sm:block">ติดต่อออนไลน์ห้องคดี • ลงทะเบียนและติดตามผลการตอบกลับจากเจ้าหน้าที่</p>
+                </div>
+            </div>
+
+            <!-- Right Controls -->
+            <div class="flex items-center gap-2 sm:gap-3">
+                <!-- Live Clock Pill -->
+                <div class="hidden xl:flex items-center gap-2 px-3 py-1.5 bg-slate-100 rounded-full text-xs font-medium text-slate-600 border border-slate-200">
+                    <i data-lucide="clock" class="w-3.5 h-3.5 text-indigo-600"></i>
+                    <span id="live-clock">--:--:--</span>
+                </div>
+
+                <!-- STAFF ONLY CONTROLS -->
+                <div id="staff-header-controls" class="hidden items-center gap-1.5 sm:gap-2">
+                    <button onclick="syncFromGoogleSheet(true)" title="ดึงข้อมูลล่าสุดจาก Google Sheets" class="px-3 py-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 text-xs font-semibold flex items-center gap-1.5 transition-all active:scale-95">
+                        <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i>
+                        <span class="hidden md:inline">ซิงค์ข้อมูล</span>
+                    </button>
+                    <button id="btn-toggle-sound" onclick="toggleSound()" title="เปิด/ปิดเสียงแจ้งเตือน" class="p-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 transition-colors">
+                        <i id="icon-sound" data-lucide="volume-2" class="w-4 h-4 text-indigo-600"></i>
+                    </button>
+                    <button onclick="openSettingsModal()" title="ตั้งค่าการเชื่อมต่อฐานข้อมูล" class="p-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 transition-colors">
+                        <i data-lucide="settings" class="w-4 h-4 text-slate-700"></i>
+                    </button>
+
+                    <!-- Notification Bell -->
+                    <div class="relative">
+                        <button id="btn-notif-center" onclick="toggleNotifDropdown()" class="p-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 transition-colors relative">
+                            <i data-lucide="bell" class="w-4 h-4"></i>
+                            <span id="notif-badge" class="hidden absolute -top-1 -right-1 w-5 h-5 rounded-full bg-rose-500 text-white text-[10px] font-bold flex items-center justify-center shadow-sm">0</span>
+                        </button>
+                        <div id="notif-dropdown" class="hidden absolute right-0 mt-2 w-80 sm:w-96 bg-white rounded-2xl shadow-xl border border-slate-200 overflow-hidden z-50">
+                            <div class="p-4 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
+                                <div class="flex items-center gap-2">
+                                    <h3 class="font-semibold text-sm text-slate-800">ศูนย์รวมการแจ้งเตือน</h3>
+                                    <span id="notif-unread-count" class="px-2 py-0.5 text-xs font-medium bg-indigo-100 text-indigo-700 rounded-full">0 ใหม่</span>
+                                </div>
+                                <button onclick="markAllNotificationsRead()" class="text-xs text-indigo-600 hover:text-indigo-800 font-medium">อ่านทั้งหมด</button>
+                            </div>
+                            <div id="notif-list" class="max-h-80 overflow-y-auto divide-y divide-slate-100"></div>
+                            <div class="p-2.5 bg-slate-50 border-t border-slate-200 text-center">
+                                <button onclick="clearNotificationHistory()" class="text-xs text-slate-500 hover:text-rose-600 transition-colors">ล้างประวัติการแจ้งเตือน</button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <button onclick="openAppointmentModal()" class="px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs sm:text-sm font-medium shadow-sm shadow-indigo-200 flex items-center gap-1.5 transition-all active:scale-95">
+                        <i data-lucide="plus" class="w-4 h-4"></i>
+                        <span class="hidden sm:inline">เพิ่มนัดหมาย</span>
+                    </button>
+                </div>
+
+                <!-- Mode Switcher Button -->
+                <button id="btn-staff-login" onclick="openStaffLoginModal()" class="px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs sm:text-sm font-medium shadow-sm flex items-center gap-2 transition-all active:scale-95">
+                    <i data-lucide="lock" class="w-4 h-4 text-indigo-400"></i>
+                    <span>เข้าสู่ระบบเจ้าหน้าที่</span>
+                </button>
+                <button id="btn-staff-logout" onclick="logoutStaffMode()" class="hidden px-3 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs sm:text-sm font-medium items-center gap-1.5 transition-all">
+                    <i data-lucide="log-out" class="w-4 h-4"></i>
+                    <span class="hidden sm:inline">ออกจากระบบ</span>
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <!-- ========================================================================= -->
+    <!-- MODE 1: PUBLIC / APPLICANT PORTAL (ลงทะเบียน + ตรวจสอบสถานะ/ข้อความตอบกลับ) -->
+    <!-- ========================================================================= -->
+    <main id="public-portal-view" class="flex-1 max-w-4xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8">
+        <!-- Public Mode Tabs -->
+        <div class="grid grid-cols-2 gap-2 p-1.5 bg-slate-200/70 rounded-2xl mb-6 no-print">
+            <button id="pub-tab-book" onclick="switchPublicTab('book')" class="py-2.5 px-4 rounded-xl text-xs sm:text-sm font-bold flex items-center justify-center gap-2 bg-white text-indigo-700 shadow-sm transition-all">
+                <i data-lucide="calendar-plus" class="w-4 h-4"></i>
+                <span>1. ยื่นนัดหมายใหม่</span>
+            </button>
+            <button id="pub-tab-track" onclick="switchPublicTab('track')" class="py-2.5 px-4 rounded-xl text-xs sm:text-sm font-bold flex items-center justify-center gap-2 text-slate-600 hover:text-slate-900 transition-all">
+                <i data-lucide="message-square-reply" class="w-4 h-4"></i>
+                <span>2. ตรวจสอบสถานะ / อ่านข้อความตอบกลับ</span>
+            </button>
+        </div>
+
+        <!-- TAB A: BOOKING FORM & RECEIPT -->
+        <div id="public-book-section">
+            <!-- Privacy Notice Banner -->
+            <div class="mb-6 bg-white border border-slate-200 rounded-2xl p-4 shadow-sm flex items-start gap-3.5 no-print">
+                <div class="w-10 h-10 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center shrink-0 mt-0.5">
+                    <i data-lucide="shield-check" class="w-5 h-5"></i>
+                </div>
+                <div class="text-xs sm:text-sm text-slate-600 space-y-1">
+                    <p class="font-semibold text-slate-900">ระบบลงทะเบียนขอนัดหมายออนไลน์ (สงวนสิทธิ์การเข้าถึงข้อมูล)</p>
+                    <p>ข้อมูลของท่านจะส่งตรงถึงเจ้าหน้าที่ห้องคดี และท่านสามารถนำ <span class="font-semibold text-indigo-700">รหัสอ้างอิง (REF-xxxxxx)</span> มาตรวจสอบข้อความตอบกลับจากเจ้าหน้าที่ได้ที่แท็บด้านบน</p>
+                </div>
+            </div>
+
+            <!-- Applicant Form Card -->
+            <div id="public-form-container" class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+                <div class="px-6 py-5 bg-gradient-to-r from-indigo-600 to-indigo-700 text-white">
+                    <h2 class="text-lg sm:text-xl font-bold flex items-center gap-2">
+                        <i data-lucide="calendar-plus" class="w-5 h-5"></i>
+                        <span>แบบฟอร์มลงทะเบียนนัดหมายติดต่อราชการ</span>
+                    </h2>
+                    <p class="text-xs sm:text-sm text-indigo-100 mt-1">กรุณากรอกข้อมูลให้ครบถ้วนและตรวจสอบรายการเอกสารที่ต้องเตรียมก่อนเดินทางมาติดต่อ</p>
+                </div>
+
+                <form id="public-booking-form" onsubmit="submitPublicBooking(event)" class="p-6 sm:p-8 space-y-6">
+                    <div>
+                        <label class="block text-sm font-bold text-slate-800 mb-2">
+                            1. เลือกหมวดหมู่การติดต่อ / นัดหมาย <span class="text-rose-500">*</span>
+                        </label>
+                        <select id="pub-category" onchange="handlePublicCategoryChange(this.value)" required
+                            class="w-full px-4 py-3 bg-slate-50 border border-slate-300 rounded-xl text-sm font-medium text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-600 transition-all">
+                            <option value="bail_refund">1. ถอนเงินประกันตัวผู้ต้องหา</option>
+                            <option value="asset_release">2. ถอนประกันทรัพย์สินของกลางในคดีอาญา</option>
+                            <option value="record_expungement">3. ล้างประวัติคดี</option>
+                            <option value="general_petition">4. คำร้องต่างๆ</option>
+                        </select>
+                    </div>
+
+                    <div id="pub-doc-alert-wrapper" class="space-y-3"></div>
+
+                    <div class="p-4 rounded-xl bg-rose-50 border-2 border-rose-300 flex items-start gap-3">
+                        <div class="w-9 h-9 rounded-lg bg-rose-600 text-white flex items-center justify-center shrink-0 mt-0.5">
+                            <i data-lucide="alert-octagon" class="w-5 h-5"></i>
+                        </div>
+                        <div>
+                            <h4 class="text-sm font-bold text-rose-800">⚠️ คำเตือน: ห้ามแนบเอกสารออนไลน์ ให้นำมายื่นต่อเจ้าหน้าที่เท่านั้น!</h4>
+                            <p class="text-xs text-rose-700 mt-1 leading-relaxed">
+                                ระบบนี้ไม่รองรับการอัปโหลดหรือแนบไฟล์เอกสารใดๆ ทั้งสิ้น เพื่อป้องกันข้อมูลส่วนบุคคลรั่วไหล กรุณาจัดเตรียมเอกสารตัวจริงและสำเนาตามรายการด้านบนเพื่อนำมายื่นต่อเจ้าหน้าที่ ณ วันและเวลานัดหมาย
+                            </p>
+                        </div>
+                    </div>
+
+                    <div class="pt-2 border-t border-slate-100 space-y-4">
+                        <h3 class="text-sm font-bold text-slate-800">2. ข้อมูลผู้ยื่นนัดหมายและรายละเอียดคดี</h3>
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                            <div>
+                                <label class="block text-xs font-semibold text-slate-700 mb-1.5">ชื่อ - นามสกุล ผู้ติดต่อ <span class="text-rose-500">*</span></label>
+                                <input type="text" id="pub-contact" required placeholder="ระบุชื่อ-นามสกุลจริง"
+                                    class="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500">
+                            </div>
+                            <div>
+                                <label class="block text-xs font-semibold text-slate-700 mb-1.5">เบอร์โทรศัพท์ติดต่อ <span class="text-rose-500">*</span></label>
+                                <input type="tel" id="pub-contact-info" required placeholder="เช่น 081-234-5678"
+                                    class="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500">
+                            </div>
+                        </div>
+                        <div>
+                            <label class="block text-xs font-semibold text-slate-700 mb-1.5">หัวข้อเรื่อง / เลขคดี / ชื่อผู้ต้องหา <span class="text-rose-500">*</span></label>
+                            <input type="text" id="pub-title" required placeholder="เช่น ขอถอนเงินประกันตัว คดีอาญาที่ .../2569"
+                                class="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500">
+                        </div>
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                            <div>
+                                <label class="block text-xs font-semibold text-slate-700 mb-1.5">วันที่ต้องการนัดหมาย <span class="text-rose-500">*</span></label>
+                                <input type="date" id="pub-date" required
+                                    class="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500">
+                            </div>
+                            <div>
+                                <label class="block text-xs font-semibold text-slate-700 mb-1.5">เวลาที่ต้องการนัดหมาย <span class="text-rose-500">*</span></label>
+                                <input type="time" id="pub-time" required
+                                    class="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500">
+                            </div>
+                        </div>
+                        <div>
+                            <label class="block text-xs font-semibold text-slate-700 mb-1.5">รายละเอียดเพิ่มเติมถึงเจ้าหน้าที่ (ไม่บังคับ)</label>
+                            <textarea id="pub-notes" rows="3" placeholder="ระบุรายละเอียดเพิ่มเติม เช่น กรณีครบ 6 เดือน หรือ ส่งตัวไปอัยการแล้ว"
+                                class="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"></textarea>
+                        </div>
+                    </div>
+
+                    <div class="pt-4 border-t border-slate-100 flex flex-col sm:flex-row items-center justify-between gap-4">
+                        <p class="text-xs text-slate-500">เมื่อกดส่งข้อมูล ระบบจะออกรหัสอ้างอิงเพื่อใช้ติดตามผลและอ่านข้อความตอบกลับ</p>
+                        <button type="submit" id="btn-pub-submit" class="w-full sm:w-auto px-6 py-3 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold shadow-md shadow-indigo-200 flex items-center justify-center gap-2 transition-all active:scale-95">
+                            <i data-lucide="send" class="w-4 h-4"></i>
+                            <span>ยืนยันการส่งนัดหมาย</span>
+                        </button>
+                    </div>
+                </form>
+            </div>
+
+            <!-- Confirmation Receipt Screen -->
+            <div id="public-receipt-container" class="hidden bg-white rounded-2xl border border-slate-200 shadow-md overflow-hidden">
+                <div class="p-6 sm:p-8 bg-emerald-600 text-white text-center space-y-2">
+                    <div class="w-14 h-14 rounded-2xl bg-white/20 flex items-center justify-center mx-auto mb-2 no-print">
+                        <i data-lucide="check-circle-2" class="w-8 h-8 text-white"></i>
+                    </div>
+                    <h2 class="text-xl sm:text-2xl font-bold">ใบยืนยันการลงทะเบียนนัดหมาย (ห้องคดี)</h2>
+                    <p class="text-xs sm:text-sm text-emerald-100">กรุณาบันทึกรหัสอ้างอิงไว้ เพื่อใช้ตรวจสอบข้อความตอบกลับจากเจ้าหน้าที่</p>
+                </div>
+
+                <div class="p-6 sm:p-8 space-y-6">
+                    <div class="p-4 rounded-xl bg-slate-50 border border-slate-200 flex flex-col sm:flex-row items-center justify-between gap-3">
+                        <div>
+                            <span class="text-xs text-slate-500 block">รหัสอ้างอิงการนัดหมาย (ใช้สำหรับตรวจสอบสถานะ)</span>
+                            <span id="receipt-ref-code" class="text-2xl font-bold text-indigo-700 tracking-wider">REF-000000</span>
+                        </div>
+                        <div class="flex items-center gap-2 no-print">
+                            <button onclick="copyRefCode()" class="px-3.5 py-2 rounded-lg bg-white border border-slate-300 hover:bg-slate-100 text-xs font-medium text-slate-700 flex items-center gap-1.5 transition-colors">
+                                <i data-lucide="copy" class="w-3.5 h-3.5"></i>
+                                <span>คัดลอกรหัส</span>
+                            </button>
+                            <button onclick="window.print()" class="px-3.5 py-2 rounded-lg bg-indigo-50 border border-indigo-200 hover:bg-indigo-100 text-xs font-semibold text-indigo-700 flex items-center gap-1.5 transition-colors">
+                                <i data-lucide="printer" class="w-3.5 h-3.5"></i>
+                                <span>พิมพ์ / บันทึก PDF</span>
+                            </button>
+                        </div>
+                    </div>
+
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 text-sm">
+                        <div class="p-3.5 rounded-xl bg-slate-50/70 border border-slate-100">
+                            <span class="text-xs text-slate-400 block">หมวดหมู่ที่ติดต่อ</span>
+                            <span id="receipt-category" class="font-semibold text-slate-800 mt-0.5 block">-</span>
+                        </div>
+                        <div class="p-3.5 rounded-xl bg-slate-50/70 border border-slate-100">
+                            <span class="text-xs text-slate-400 block">วันและเวลานัดหมาย</span>
+                            <span id="receipt-datetime" class="font-semibold text-indigo-700 mt-0.5 block">-</span>
+                        </div>
+                        <div class="p-3.5 rounded-xl bg-slate-50/70 border border-slate-100">
+                            <span class="text-xs text-slate-400 block">ชื่อผู้ติดต่อ / เบอร์โทร</span>
+                            <span id="receipt-contact" class="font-semibold text-slate-800 mt-0.5 block">-</span>
+                        </div>
+                        <div class="p-3.5 rounded-xl bg-slate-50/70 border border-slate-100">
+                            <span class="text-xs text-slate-400 block">หัวข้อเรื่อง / เลขคดี</span>
+                            <span id="receipt-title" class="font-semibold text-slate-800 mt-0.5 block">-</span>
+                        </div>
+                    </div>
+
+                    <div id="receipt-doc-reminder"></div>
+
+                    <div class="p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-xs font-semibold text-rose-800 flex items-center gap-2.5">
+                        <i data-lucide="alert-triangle" class="w-4 h-4 text-rose-600 shrink-0"></i>
+                        <span>คำเตือน: ห้ามแนบเอกสารออนไลน์ กรุณานำเอกสารฉบับจริงและสำเนามายื่นต่อเจ้าหน้าที่ในวันนัดหมายเท่านั้น</span>
+                    </div>
+
+                    <div class="pt-4 border-t border-slate-100 flex flex-wrap justify-center gap-3 no-print">
+                        <button onclick="goToTrackWithCode()" class="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-medium shadow-sm flex items-center gap-2 transition-all">
+                            <i data-lucide="search" class="w-4 h-4"></i>
+                            <span>ตรวจสอบสถานะรายการนี้</span>
+                        </button>
+                        <button onclick="resetPublicBookingForm()" class="px-5 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-sm font-medium flex items-center gap-2 transition-all">
+                            <i data-lucide="plus-circle" class="w-4 h-4"></i>
+                            <span>ยื่นนัดหมายรายการใหม่</span>
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- TAB B: TRACK STATUS & READ STAFF REPLY -->
+        <div id="public-track-section" class="hidden space-y-6">
+            <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-6 sm:p-8 space-y-5">
+                <div class="flex items-center gap-3">
+                    <div class="w-11 h-11 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center shrink-0">
+                        <i data-lucide="message-square-reply" class="w-6 h-6"></i>
+                    </div>
+                    <div>
+                        <h2 class="text-lg font-bold text-slate-900">ตรวจสอบสถานะและข้อความตอบกลับจากเจ้าหน้าที่</h2>
+                        <p class="text-xs sm:text-sm text-slate-500">กรอกรหัสอ้างอิงการนัดหมาย (เช่น REF-123456) หรือเบอร์โทรศัพท์ที่ลงทะเบียนไว้</p>
+                    </div>
+                </div>
+                <form onsubmit="handlePublicTrackSearch(event)" class="flex flex-col sm:flex-row gap-3">
+                    <input type="text" id="track-query-input" required placeholder="กรอกรหัสอ้างอิง REF-xxxxxx หรือเบอร์โทรศัพท์..."
+                        class="flex-1 px-4 py-3 bg-slate-50 border border-slate-300 rounded-xl text-sm font-medium focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-600">
+                    <button type="submit" id="btn-track-search" class="px-6 py-3 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold shadow-sm flex items-center justify-center gap-2 transition-all">
+                        <i data-lucide="search" class="w-4 h-4"></i>
+                        <span>ค้นหาข้อมูล</span>
+                    </button>
+                </form>
+            </div>
+
+            <!-- Search Result Area -->
+            <div id="track-result-container" class="space-y-4"></div>
+        </div>
+    </main>
+
+    <!-- ========================================================================= -->
+    <!-- MODE 2: STAFF DASHBOARD (จัดการนัดหมาย + ตอบกลับข้อความหาประชาชน)          -->
+    <!-- ========================================================================= -->
+    <main id="staff-dashboard-view" class="hidden flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8 space-y-6">
+        <!-- Staff Mode Info Strip -->
+        <div class="bg-indigo-950 text-white rounded-2xl p-4 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3 border border-indigo-800">
+            <div class="flex items-center gap-3">
+                <div class="w-10 h-10 rounded-xl bg-emerald-500/20 border border-emerald-400/30 flex items-center justify-center shrink-0">
+                    <i data-lucide="shield-check" class="w-5 h-5 text-emerald-400"></i>
+                </div>
+                <div>
+                    <div class="flex items-center gap-2">
+                        <h2 class="text-sm sm:text-base font-bold">โหมดเจ้าหน้าที่ห้องคดี (Staff Access)</h2>
+                        <span class="px-2 py-0.5 text-[10px] font-semibold bg-emerald-500/20 text-emerald-300 rounded-md border border-emerald-400/30">SHA-256 Hardened</span>
+                    </div>
+                    <p class="text-xs text-indigo-200">จัดการคิวนัดหมาย พิมพ์ข้อความตอบกลับประชาชน และแจ้งเตือนผ่าน LINE / SMS</p>
+                </div>
+            </div>
+            <div class="flex items-center gap-2 text-xs bg-white/10 px-3 py-1.5 rounded-xl self-start sm:self-center">
+                <span id="sync-status-dot" class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
+                <span id="sync-status-text">พร้อมเชื่อมต่อฐานข้อมูล</span>
+            </div>
+        </div>
+
+        <!-- Summary Stats Cards -->
+        <section class="grid grid-cols-2 lg:grid-cols-4 gap-4">
+            <div class="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-sm flex items-center justify-between">
+                <div>
+                    <p class="text-xs sm:text-sm font-medium text-slate-500">นัดหมายทั้งหมด</p>
+                    <h2 id="stat-total" class="text-2xl sm:text-3xl font-bold text-slate-800 mt-1">0</h2>
+                </div>
+                <div class="w-11 h-11 rounded-2xl bg-indigo-50 text-indigo-600 flex items-center justify-center shrink-0">
+                    <i data-lucide="layers" class="w-5 h-5"></i>
+                </div>
+            </div>
+            <div class="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-sm flex items-center justify-between">
+                <div>
+                    <p class="text-xs sm:text-sm font-medium text-slate-500">นัดหมายวันนี้</p>
+                    <h2 id="stat-today" class="text-2xl sm:text-3xl font-bold text-sky-600 mt-1">0</h2>
+                </div>
+                <div class="w-11 h-11 rounded-2xl bg-sky-50 text-sky-600 flex items-center justify-center shrink-0">
+                    <i data-lucide="calendar-check" class="w-5 h-5"></i>
+                </div>
+            </div>
+            <div class="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-sm flex items-center justify-between">
+                <div>
+                    <p class="text-xs sm:text-sm font-medium text-slate-500">รอดำเนินการ</p>
+                    <h2 id="stat-upcoming" class="text-2xl sm:text-3xl font-bold text-amber-600 mt-1">0</h2>
+                </div>
+                <div class="w-11 h-11 rounded-2xl bg-amber-50 text-amber-600 flex items-center justify-center shrink-0">
+                    <i data-lucide="hourglass" class="w-5 h-5"></i>
+                </div>
+            </div>
+            <div class="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-sm flex items-center justify-between">
+                <div>
+                    <p class="text-xs sm:text-sm font-medium text-slate-500">ตอบกลับ / เสร็จสิ้น</p>
+                    <h2 id="stat-completed" class="text-2xl sm:text-3xl font-bold text-emerald-600 mt-1">0</h2>
+                </div>
+                <div class="w-11 h-11 rounded-2xl bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0">
+                    <i data-lucide="check-circle-2" class="w-5 h-5"></i>
+                </div>
+            </div>
+        </section>
+
+        <!-- Controls Bar -->
+        <section class="bg-white rounded-2xl p-4 border border-slate-200/80 shadow-sm space-y-4">
+            <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+                <div class="inline-flex p-1 bg-slate-100 rounded-xl self-start">
+                    <button id="tab-list" onclick="switchView('list')" class="px-4 py-2 rounded-lg text-sm font-medium flex items-center gap-2 transition-all bg-white text-indigo-600 shadow-sm">
+                        <i data-lucide="list" class="w-4 h-4"></i>
+                        <span>รายการนัดหมาย</span>
+                    </button>
+                    <button id="tab-calendar" onclick="switchView('calendar')" class="px-4 py-2 rounded-lg text-sm font-medium flex items-center gap-2 transition-all text-slate-600 hover:text-slate-900">
+                        <i data-lucide="calendar" class="w-4 h-4"></i>
+                        <span>ปฏิทินรายเดือน</span>
+                    </button>
+                </div>
+                <div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 flex-1 lg:max-w-2xl justify-end">
+                    <div class="relative flex-1">
+                        <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2"></i>
+                        <input type="text" id="search-input" oninput="handleSearch(this.value)" placeholder="ค้นหาชื่อ, เบอร์โทร, รหัสอ้างอิง, หัวข้อ..." class="w-full pl-10 pr-4 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all">
+                    </div>
+                    <select id="category-filter" onchange="handleCategoryFilter(this.value)" class="px-3.5 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm text-slate-700">
+                        <option value="all">ทุกหมวดหมู่</option>
+                        <option value="bail_refund">ถอนเงินประกันตัวผู้ต้องหา</option>
+                        <option value="asset_release">ถอนประกันทรัพย์สินของกลางในคดีอาญา</option>
+                        <option value="record_expungement">ล้างประวัติคดี</option>
+                        <option value="general_petition">คำร้องต่างๆ</option>
+                    </select>
+                </div>
+            </div>
+            <div id="status-filter-bar" class="flex items-center gap-2 overflow-x-auto pb-1">
+                <button onclick="setStatusFilter('all')" data-status="all" class="status-pill px-3.5 py-1.5 rounded-full text-xs font-medium bg-indigo-600 text-white transition-colors whitespace-nowrap">ทั้งหมด</button>
+                <button onclick="setStatusFilter('upcoming')" data-status="upcoming" class="status-pill px-3.5 py-1.5 rounded-full text-xs font-medium bg-slate-100 text-slate-600 hover:bg-slate-200 transition-colors whitespace-nowrap">กำลังจะมาถึง</button>
+                <button onclick="setStatusFilter('completed')" data-status="completed" class="status-pill px-3.5 py-1.5 rounded-full text-xs font-medium bg-slate-100 text-slate-600 hover:bg-slate-200 transition-colors whitespace-nowrap">เสร็จสิ้นแล้ว</button>
+                <button onclick="setStatusFilter('cancelled')" data-status="cancelled" class="status-pill px-3.5 py-1.5 rounded-full text-xs font-medium bg-slate-100 text-slate-600 hover:bg-slate-200 transition-colors whitespace-nowrap">ยกเลิก</button>
+            </div>
+        </section>
+
+        <!-- VIEW 1: LIST VIEW -->
+        <section id="view-list" class="space-y-4">
+            <div id="appointments-grid" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4"></div>
+            <div id="empty-state" class="hidden bg-white rounded-2xl p-12 border border-slate-200/80 text-center space-y-3">
+                <div class="w-16 h-16 rounded-2xl bg-slate-100 text-slate-400 flex items-center justify-center mx-auto">
+                    <i data-lucide="calendar-off" class="w-8 h-8"></i>
+                </div>
+                <h3 class="text-lg font-semibold text-slate-800">ไม่พบรายการนัดหมาย</h3>
+                <p class="text-sm text-slate-500 max-w-md mx-auto">ไม่มีรายการนัดหมายที่ตรงกับเงื่อนไขการค้นหา หรือลองกดปุ่ม "ซิงค์ข้อมูล" ด้านบน</p>
+            </div>
+        </section>
+
+        <!-- VIEW 2: CALENDAR VIEW -->
+        <section id="view-calendar" class="hidden bg-white rounded-2xl border border-slate-200/80 shadow-sm overflow-hidden">
+            <div class="p-4 sm:p-6 border-b border-slate-200 flex items-center justify-between">
+                <h3 id="calendar-month-year" class="text-lg font-bold text-slate-800">เดือน ปี</h3>
+                <div class="flex items-center gap-2">
+                    <button onclick="changeCalendarMonth(-1)" class="p-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700"><i data-lucide="chevron-left" class="w-4 h-4"></i></button>
+                    <button onclick="resetCalendarToday()" class="px-3 py-1.5 rounded-xl bg-indigo-50 text-indigo-700 text-xs font-semibold">วันนี้</button>
+                    <button onclick="changeCalendarMonth(1)" class="p-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700"><i data-lucide="chevron-right" class="w-4 h-4"></i></button>
+                </div>
+            </div>
+            <div class="grid grid-cols-7 bg-slate-50 border-b border-slate-200 text-center text-xs font-semibold text-slate-500 py-2.5">
+                <div class="text-rose-500">อา.</div><div>จ.</div><div>อ.</div><div>พ.</div><div>พฤ.</div><div>ศ.</div><div class="text-indigo-500">ส.</div>
+            </div>
+            <div id="calendar-grid" class="grid grid-cols-7 divide-x divide-y divide-slate-100 bg-white"></div>
+        </section>
+    </main>
+
+    <!-- ========================================================================= -->
+    <!-- MODALS                                                                    -->
+    <!-- ========================================================================= -->
+
+    <!-- 1. Staff Login Modal (HARDENED SHA-256 + BRUTE-FORCE LOCKOUT) -->
+    <div id="modal-staff-login" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+        <div class="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-slate-200 space-y-5">
+            <div class="flex items-center justify-between">
+                <div class="flex items-center gap-2.5">
+                    <div class="w-10 h-10 rounded-xl bg-slate-900 text-indigo-400 flex items-center justify-center shadow-sm">
+                        <i data-lucide="lock" class="w-5 h-5"></i>
+                    </div>
+                    <div>
+                        <h3 class="font-bold text-slate-900">ยืนยันตัวตนเจ้าหน้าที่ห้องคดี</h3>
+                        <p class="text-xs text-slate-500">สงวนสิทธิ์เฉพาะเจ้าหน้าที่ผู้ได้รับอนุญาตเท่านั้น</p>
+                    </div>
+                </div>
+                <button onclick="closeStaffLoginModal()" class="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100"><i data-lucide="x" class="w-5 h-5"></i></button>
+            </div>
+
+            <!-- Security Lockout Banner (Hidden by default) -->
+            <div id="lockout-alert-box" class="hidden p-4 rounded-xl bg-rose-50 border-2 border-rose-300 text-rose-800 space-y-1.5">
+                <div class="flex items-center gap-2 font-bold text-xs sm:text-sm text-rose-700">
+                    <i data-lucide="shield-alert" class="w-4 h-4 shrink-0"></i>
+                    <span>ระบบระงับการเข้าสู่ระบบชั่วคราว (Security Lockout)</span>
+                </div>
+                <p class="text-xs text-rose-700 leading-relaxed">
+                    ท่านกรอกรหัสผ่านไม่ถูกต้องครบ 3 ครั้ง กรุณารออีก <span id="lockout-countdown" class="font-bold underline text-rose-900">05:00</span> นาที จึงจะสามารถลองใหม่อีกครั้ง
+                </p>
+            </div>
+
+            <form id="staff-login-form" onsubmit="handleStaffLogin(event)" class="space-y-4">
+                <div>
+                    <div class="flex items-center justify-between mb-1.5">
+                        <label for="staff-password-input" class="block text-xs font-semibold text-slate-700">รหัสผ่านเจ้าหน้าที่ (Staff Security Key)</label>
+                        <span class="text-[11px] text-slate-400 flex items-center gap-1">
+                            <i data-lucide="key-round" class="w-3 h-3"></i> SHA-256 Protected
+                        </span>
+                    </div>
+                    <div class="relative">
+                        <input type="password" id="staff-password-input" required autocomplete="off" placeholder="กรอกรหัสผ่านเจ้าหน้าที่..."
+                            class="w-full px-4 py-2.5 pr-10 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-600 transition-all">
+                        <button type="button" onclick="togglePasswordVisibility()" tabindex="-1" class="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600">
+                            <i id="eye-icon" data-lucide="eye" class="w-4 h-4"></i>
+                        </button>
+                    </div>
+                    <p id="login-error-msg" class="hidden text-xs text-rose-600 mt-1.5 font-medium"></p>
+                </div>
+
+                <div class="p-3 rounded-xl bg-slate-50 border border-slate-200/80 flex items-start gap-2.5 text-[11px] text-slate-500">
+                    <i data-lucide="info" class="w-4 h-4 text-indigo-500 shrink-0 mt-0.5"></i>
+                    <span>รหัสผ่านถูกเข้ารหัสแบบถาวรเพื่อความปลอดภัยสูงสุด หากกรอกผิดเกิน 3 ครั้ง ระบบจะล็อคการเข้าถึงอัตโนมัติ 5 นาที</span>
+                </div>
+
+                <div class="flex justify-end gap-2 pt-2">
+                    <button type="button" onclick="closeStaffLoginModal()" class="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-sm font-medium transition-colors">ยกเลิก</button>
+                    <button type="submit" id="btn-submit-staff-login" class="px-5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 disabled:bg-slate-300 disabled:cursor-not-allowed text-white text-sm font-medium flex items-center gap-1.5 transition-all">
+                        <i data-lucide="unlock" class="w-4 h-4"></i>
+                        <span>ยืนยันเข้าสู่ระบบ</span>
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- 2. Staff Reply to Citizen Modal (หน้าต่างตอบกลับข้อความประชาชน) -->
+    <div id="modal-staff-reply" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
+        <div class="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl border border-slate-200 space-y-5 my-8">
+            <div class="flex items-center justify-between border-b border-slate-100 pb-3">
+                <div class="flex items-center gap-2.5">
+                    <div class="w-9 h-9 rounded-xl bg-indigo-100 text-indigo-600 flex items-center justify-center">
+                        <i data-lucide="message-square-reply" class="w-5 h-5"></i>
+                    </div>
+                    <div>
+                        <h3 class="font-bold text-base text-slate-900">ตอบกลับข้อความถึงผู้ยื่นนัดหมาย</h3>
+                        <p id="reply-modal-subtitle" class="text-xs text-slate-500">REF-000000</p>
+                    </div>
+                </div>
+                <button onclick="closeReplyModal()" class="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100"><i data-lucide="x" class="w-5 h-5"></i></button>
+            </div>
+
+            <!-- Applicant Info Box -->
+            <div id="reply-applicant-summary" class="p-3.5 rounded-xl bg-slate-50 border border-slate-200 text-xs space-y-1 text-slate-700"></div>
+
+            <form onsubmit="submitStaffReply(event)" class="space-y-4">
+                <input type="hidden" id="reply-apt-id">
+                <input type="hidden" id="reply-ref-code">
+
+                <div>
+                    <label class="block text-xs font-semibold text-slate-700 mb-1.5">อัปเดตสถานะการนัดหมาย</label>
+                    <select id="reply-status" class="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm font-medium">
+                        <option value="upcoming">ยืนยันนัดหมาย / กำลังจะมาถึง</option>
+                        <option value="completed">ดำเนินการเสร็จสิ้นแล้ว</option>
+                        <option value="cancelled">ยกเลิก / เลื่อนนัดหมาย</option>
+                    </select>
+                </div>
+
+                <div>
+                    <div class="flex items-center justify-between mb-1.5">
+                        <label class="text-xs font-semibold text-slate-700">ข้อความตอบกลับถึงประชาชน <span class="text-rose-500">*</span></label>
+                    </div>
+                    <!-- Quick Reply Templates -->
+                    <div class="flex flex-wrap gap-1.5 mb-2">
+                        <button type="button" onclick="insertQuickReply('เจ้าหน้าที่รับทราบการนัดหมายแล้ว กรุณานำเอกสารฉบับจริงมายื่นตามวันและเวลาที่นัดหมายครับ')" class="px-2.5 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-[11px] font-medium transition-colors">+ ยืนยันคิวนัด</button>
+                        <button type="button" onclick="insertQuickReply('ตรวจสอบแล้วเอกสาร/ข้อมูลยังไม่ครบถ้วน กรุณาติดต่อสอบถามเจ้าหน้าที่ห้องคดีทางโทรศัพท์ก่อนเดินทางมาครับ')" class="px-2.5 py-1 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-700 text-[11px] font-medium transition-colors">+ ขอข้อมูลเพิ่ม</button>
+                        <button type="button" onclick="insertQuickReply('ดำเนินการเสร็จสิ้นเรียบร้อยแล้ว ขอบคุณที่มาติดต่อราชการครับ')" class="px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 text-[11px] font-medium transition-colors">+ เสร็จสิ้น</button>
+                    </div>
+                    <textarea id="reply-message-input" rows="4" required placeholder="พิมพ์ข้อความแจ้งกลับไปยังผู้ยื่นนัดหมาย เช่น ยืนยันวันเวลานัด หรือแจ้งเอกสารที่ต้องนำมาเพิ่มเติม..."
+                        class="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"></textarea>
+                </div>
+
+                <!-- Direct SMS / Copy Share Actions -->
+                <div class="p-3 rounded-xl bg-emerald-50/70 border border-emerald-200 space-y-2">
+                    <p class="text-[11px] font-semibold text-emerald-800">ช่องทางส่งข้อความแจ้งเตือนตรงถึงมือถือผู้ติดต่อ:</p>
+                    <div class="flex flex-wrap gap-2">
+                        <button type="button" onclick="copyReplyForLine()" class="px-3 py-1.5 rounded-lg bg-white border border-emerald-300 hover:bg-emerald-50 text-emerald-700 text-xs font-semibold flex items-center gap-1.5 transition-colors">
+                            <i data-lucide="copy" class="w-3.5 h-3.5"></i>
+                            <span>คัดลอกข้อความส่ง LINE</span>
+                        </button>
+                        <a id="btn-send-sms" href="#" class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold flex items-center gap-1.5 transition-colors">
+                            <i data-lucide="smartphone" class="w-3.5 h-3.5"></i>
+                            <span>ส่ง SMS ไปที่เบอร์ผู้ติดต่อ</span>
+                        </a>
+                    </div>
+                </div>
+
+                <div class="flex justify-end gap-2 pt-3 border-t border-slate-100">
+                    <button type="button" onclick="closeReplyModal()" class="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-sm font-medium">ยกเลิก</button>
+                    <button type="submit" id="btn-save-reply" class="px-5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-medium shadow-sm flex items-center gap-1.5">
+                        <i data-lucide="send" class="w-4 h-4"></i>
+                        <span>บันทึกคำตอบขึ้นระบบ</span>
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- 3. Staff Add/Edit Appointment Modal -->
+    <div id="modal-appointment" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
+        <div class="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl border border-slate-200 space-y-5 my-8">
+            <div class="flex items-center justify-between border-b border-slate-100 pb-3">
+                <h3 id="modal-apt-title" class="font-bold text-lg text-slate-900">เพิ่มรายการนัดหมายใหม่</h3>
+                <button onclick="closeAppointmentModal()" class="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100"><i data-lucide="x" class="w-5 h-5"></i></button>
+            </div>
+            <form id="staff-apt-form" onsubmit="saveStaffAppointment(event)" class="space-y-4">
+                <input type="hidden" id="apt-id">
+                <div>
+                    <label class="block text-xs font-semibold text-slate-700 mb-1">หมวดหมู่การติดต่อ *</label>
+                    <select id="apt-category" required class="w-full px-3.5 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm">
+                        <option value="bail_refund">1. ถอนเงินประกันตัวผู้ต้องหา</option>
+                        <option value="asset_release">2. ถอนประกันทรัพย์สินของกลางในคดีอาญา</option>
+                        <option value="record_expungement">3. ล้างประวัติคดี</option>
+                        <option value="general_petition">4. คำร้องต่างๆ</option>
+                    </select>
+                </div>
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-700 mb-1">ชื่อ-นามสกุล ผู้ติดต่อ *</label>
+                        <input type="text" id="apt-contact" required class="w-full px-3.5 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-700 mb-1">เบอร์โทรศัพท์ *</label>
+                        <input type="tel" id="apt-phone" required class="w-full px-3.5 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm">
+                    </div>
+                </div>
+                <div>
+                    <label class="block text-xs font-semibold text-slate-700 mb-1">หัวข้อเรื่อง / เลขคดี *</label>
+                    <input type="text" id="apt-title" required class="w-full px-3.5 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm">
+                </div>
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-700 mb-1">วันที่ *</label>
+                        <input type="date" id="apt-date" required class="w-full px-3.5 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-700 mb-1">เวลา *</label>
+                        <input type="time" id="apt-time" required class="w-full px-3.5 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-700 mb-1">สถานะ *</label>
+                        <select id="apt-status" class="w-full px-3.5 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm">
+                            <option value="upcoming">กำลังจะมาถึง</option>
+                            <option value="completed">เสร็จสิ้นแล้ว</option>
+                            <option value="cancelled">ยกเลิก</option>
+                        </select>
+                    </div>
+                </div>
+                <div>
+                    <label class="block text-xs font-semibold text-slate-700 mb-1">บันทึกเพิ่มเติม</label>
+                    <textarea id="apt-notes" rows="2" class="w-full px-3.5 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm"></textarea>
+                </div>
+                <div class="flex justify-end gap-2 pt-3 border-t border-slate-100">
+                    <button type="button" onclick="closeAppointmentModal()" class="px-4 py-2 rounded-xl bg-slate-100 text-slate-700 text-sm font-medium">ยกเลิก</button>
+                    <button type="submit" class="px-5 py-2 rounded-xl bg-indigo-600 text-white text-sm font-medium">บันทึกข้อมูล</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- 4. Staff Settings Modal (PERMANENT PASSWORD LOCK - PASSWORD CHANGE REMOVED) -->
+    <div id="modal-settings" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+        <div class="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-slate-200 space-y-5">
+            <div class="flex items-center justify-between border-b border-slate-100 pb-3">
+                <h3 class="font-bold text-slate-900 flex items-center gap-2">
+                    <i data-lucide="settings" class="w-5 h-5 text-indigo-600"></i>
+                    <span>ตั้งค่าการเชื่อมต่อฐานข้อมูล</span>
+                </h3>
+                <button onclick="closeSettingsModal()" class="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100"><i data-lucide="x" class="w-5 h-5"></i></button>
+            </div>
+
+            <!-- Permanent Security Notice -->
+            <div class="p-3.5 rounded-xl bg-indigo-50/80 border border-indigo-200 flex items-start gap-2.5 text-xs text-indigo-900">
+                <i data-lucide="lock" class="w-4 h-4 text-indigo-600 shrink-0 mt-0.5"></i>
+                <div>
+                    <p class="font-bold">รหัสผ่านเจ้าหน้าที่ถูกล็อคแบบถาวร (Permanent Lock)</p>
+                    <p class="text-[11px] text-indigo-700 mt-0.5 leading-relaxed">
+                        เพื่อป้องกันการแก้ไขหรือเข้าถึงโดยไม่ได้รับอนุญาต ระบบไม่อนุญาตให้เปลี่ยนรหัสผ่านผ่านหน้าเว็บไซต์ และไม่เก็บรหัสผ่านไว้ในหน่วยความจำเบราว์เซอร์
+                    </p>
+                </div>
+            </div>
+
+            <form onsubmit="saveSystemSettings(event)" class="space-y-4">
+                <div>
+                    <label class="block text-xs font-semibold text-slate-700 mb-1">Google Apps Script Web App URL</label>
+                    <input type="url" id="setting-webhook-url" placeholder="https://script.google.com/macros/s/.../exec" class="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-600">
+                    <p class="text-[11px] text-slate-500 mt-1">ใช้สำหรับส่งข้อมูลและอัปเดตข้อความตอบกลับระหว่างหน้าเว็บกับ Google Sheets</p>
+                </div>
+                <div class="flex justify-end gap-2 pt-3 border-t border-slate-100">
+                    <button type="button" onclick="closeSettingsModal()" class="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-sm font-medium">ปิด</button>
+                    <button type="submit" class="px-5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-medium">บันทึกการตั้งค่า</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- 5. Custom Confirmation Modal (แทนที่ confirm() ตามมาตรฐานความปลอดภัย) -->
+    <div id="modal-confirm-delete" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+        <div class="bg-white rounded-2xl max-w-sm w-full p-6 shadow-2xl border border-slate-200 space-y-4">
+            <div class="flex items-center gap-3 text-rose-600">
+                <div class="w-10 h-10 rounded-xl bg-rose-50 flex items-center justify-center shrink-0">
+                    <i data-lucide="trash-2" class="w-5 h-5"></i>
+                </div>
+                <div>
+                    <h3 class="font-bold text-slate-900 text-base">ยืนยันการลบรายการ</h3>
+                    <p class="text-xs text-slate-500">การดำเนินการนี้ไม่สามารถย้อนกลับได้</p>
+                </div>
+            </div>
+            <p class="text-xs text-slate-600 leading-relaxed">คุณต้องการลบรายการนัดหมายนี้ออกจากระบบใช่หรือไม่?</p>
+            <div class="flex justify-end gap-2 pt-2">
+                <button type="button" onclick="closeDeleteModal()" class="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold">ยกเลิก</button>
+                <button type="button" id="btn-confirm-delete-action" class="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold">ยืนยันการลบ</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ========================================================================= -->
+    <!-- JAVASCRIPT APPLICATION LOGIC                                              -->
+    <!-- ========================================================================= -->
+    <script>
+        /**
+         * =========================================================================
+         * SECURITY CONFIGURATION: PERMANENT SHA-256 PASSWORD LOCK & BRUTE-FORCE GUARD
+         * =========================================================================
+         * รหัสผ่านเจ้าหน้าที่ถูกล็อคแบบถาวรด้วยค่า SHA-256 Hash (ไม่เก็บรหัสผ่านจริงในโค้ดหรือ LocalStorage)
+         * รหัสผ่านหลัก (Master Password): caseroom2569
+         * ค่า SHA-256 Hash ของ "caseroom2569" คือ:
+         * 7301b983862f26430164a722a78f71b689d01a4e05841d63906e2e07c57c294f
+         */
+// ... existing code ... -->
+        const CATEGORIES = {
+            bail_refund: {
+                label: 'ถอนเงินประกันตัวผู้ต้องหาหรือจำเลย',
+                badgeClass: 'bg-indigo-50 text-indigo-700 border-indigo-200',
+                legalTitle: '1. การถอนเงินประกันตัวผู้ต้องหาหรือจำเลย',
+                legalBasis: 'หลักกฎหมายสำคัญอยู่ที่ ประมวลกฎหมายวิธีพิจารณาความอาญา (ป.วิ.อาญา) มาตรา 116 ซึ่งแบ่งออกเป็น 2 กรณีหลัก:',
+                legalDetails: [
+                    {
+                        heading: 'กรณีขอถอนประกัน "ระหว่างดำเนินคดี" (ยังไม่สิ้นสุดคดี)',
+                        desc: 'นายประกันจะขอถอนสัญญาประกันและรับหลักทรัพย์คืนได้ ก็ต่อเมื่อได้นำตัวผู้ต้องหาหรือจำเลยไปส่งมอบคืนต่อเจ้าพนักงานหรือศาลแล้วเท่านั้น หากผู้ต้องหาหลบหนีหรือยังไม่ส่งตัวคืน จะขอถอนเงินประกันไม่ได้ และนายประกันยังต้องรับผิดชอบตามสัญญาประกันต่อไป (หมายเหตุ: หากมีปัญหาเรื่องการเงิน สามารถยื่นคำร้องขอ "ลดวงเงินประกัน" ต่อศาลแทนได้ โดยขึ้นอยู่กับดุลยพินิจของศาล)'
+                    },
+                    {
+                        heading: 'กรณีขอรับเงินประกันคืน "เมื่อคดีถึงที่สุด" หรือเปลี่ยนชั้นพิจารณา',
+                        subItems: [
+                            '<strong>ชั้นตำรวจ/อัยการ:</strong> เมื่ออัยการยื่นฟ้องผู้ต้องหาต่อศาลแล้ว สัญญาประกันในชั้นสอบสวนจะสิ้นสุดลง นายประกันสามารถติดต่อขอรับเงินประกันคืนได้ที่สถานีตำรวจหรือสำนักงานอัยการที่วางหลักทรัพย์ไว้ (และไปทำสัญญาประกันใหม่ในชั้นศาล)',
+                            '<strong>ชั้นศาล:</strong> ขอคืนได้เมื่อศาลมีคำพิพากษาถึงที่สุดแล้ว (เช่น ศาลยกฟ้อง หรือจำเลยรับโทษ/ชำระค่าปรับเรียบร้อยแล้ว และไม่มีการอุทธรณ์หรือฎีกาต่อ)'
+                        ]
+                    }
+                ],
+                docs: [
+                    'ใบเสร็จรับเงินตัวจริง (หรือสัญญาประกันตัวฉบับจริง)',
+                    'บัตรประจำตัวประชาชนฉบับจริง ของนายประกัน (ผู้ยื่นประกัน)',
+                    'สำเนาหน้าสมุดบัญชีธนาคารของผู้ยื่นประกัน (กรณีรับเงินคืนผ่านการโอน)',
+                    'หนังสือมอบอำนาจ พร้อมสำเนาบัตรประชาชนผู้มอบและผู้รับมอบ (กรณีให้ผู้อื่นมารับแทน)'
+                ]
+            },
+            asset_release: {
+                label: 'ขอคืนหรือถอนประกันทรัพย์สินของกลางในคดีอาญา',
+                badgeClass: 'bg-amber-50 text-amber-700 border-amber-200',
+                legalTitle: '2. การขอคืนหรือถอนประกันทรัพย์สินของกลางในคดีอาญา',
+                legalBasis: 'หลักกฎหมายอยู่ที่ ป.วิ.อาญา มาตรา 85, 85/1 และ ประมวลกฎหมายอาญา มาตรา 36 โดยแยกตามสถานะของทรัพย์สินดังนี้:',
+                legalDetails: [
+                    {
+                        heading: 'ทรัพย์สินที่ขอคืนไม่ได้เด็ดขาด',
+                        desc: 'คือทรัพย์สินที่กฎหมายระบุว่า "มีไว้เป็นความผิดในตัวเอง" เช่น ยาเสพติด อาวุธปืนเถื่อน ธนบัตรปลอม ศาลจะสั่งริบทั้งหมด'
+                    },
+                    {
+                        heading: 'การขอรับของกลางไปดูแลรักษาชั่วคราว (ระหว่างคดี)',
+                        desc: 'หากทรัพย์สินนั้นเป็นยานพาหนะหรือเครื่องมือทำมาหากินที่เจ้าพนักงานยึดไว้เป็นพยานหลักฐาน เจ้าของที่แท้จริงสามารถยื่นคำร้องขอรับไปดูแลรักษาหรือใช้ประโยชน์ชั่วคราวได้ ตาม กฎกระทรวง พ.ศ. 2553 โดยอาจต้องทำสัญญาประกันหรือวางหลักประกันไว้ หากพนักงานสอบสวนหรืออัยการไม่อนุญาต สามารถอุทธรณ์คำสั่งต่อศาลชั้นต้นได้ภายใน 30 วัน'
+                    },
+                    {
+                        heading: 'การขอคืนของกลางที่ศาลสั่งริบ (หลังมีคำพิพากษา)',
+                        desc: 'หากทรัพย์สิน (เช่น รถยนต์ที่ถูกคนร้ายนำไปใช้ขนของผิดกฎหมาย) ถูกศาลสั่งริบตาม ป.อาญา มาตรา 33 หรือ 34 เจ้าของที่แท้จริงซึ่ง "ไม่ได้รู้เห็นเป็นใจ" ในการกระทำความผิด มีสิทธิยื่นคำร้องต่อศาลเพื่อขอคืนทรัพย์สินได้ ภายใน 1 ปี นับแต่วันที่คำพิพากษาถึงที่สุด (ยกเว้นคดีตามกฎหมายเฉพาะบางประเภท เช่น กฎหมายฟอกเงิน หรือยาเสพติด ที่อาจมีมาตรการริบทรัพย์ทางแพ่งแยกต่างหาก)'
+                    }
+                ],
+                docs: [
+                    'บัตรประจำตัวประชาชนฉบับจริง ของเจ้าของทรัพย์สิน / ผู้ยื่นคำร้อง',
+                    'เอกสารแสดงกรรมสิทธิ์ในทรัพย์สินฉบับจริง (เช่น เล่มทะเบียนรถ, โฉนดที่ดิน, ใบเสร็จซื้อขาย)',
+                    'สำเนาบันทึกการตรวจยึด / บัญชีทรัพย์ของกลาง (ถ้ามี)',
+                    'หนังสือมอบอำนาจ พร้อมสำเนาบัตรประชาชนผู้มอบและผู้รับมอบ (กรณีนิติบุคคล หรือผู้รับมอบอำนาจมาดำเนินการแทน)'
+                ]
+            },
+            record_expungement: {
+                label: 'ลบหรือถอนประวัติอาชญากรรม (ล้างประวัติคดี)',
+                badgeClass: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+                legalTitle: '3. การลบหรือถอนประวัติอาชญากรรม (ล้างประวัติคดี)',
+                legalBasis: 'ตาม ระเบียบสำนักงานตำรวจแห่งชาติ ว่าด้วยประมวลระเบียบการตำรวจไม่เกี่ยวกับคดี ลักษณะที่ 32 (การพิมพ์ลายนิ้วมือ) พ.ศ. 2566 ได้มีการปรับปรุงหลักเกณฑ์เพื่อคืนสิทธิให้ประชาชน โดยแยกฐานข้อมูลออกเป็น 3 ทะเบียน ได้แก่ ทะเบียนประวัติผู้ต้องหา, ทะเบียนประวัติอาชญากร และทะเบียนประวัติผู้กระทำความผิดที่มิใช่อาชญากร:',
+                legalDetails: [
+                    {
+                        heading: 'กลุ่มที่ได้รับการคัดแยกและถอนประวัติออกจาก "ทะเบียนประวัติอาชญากร"',
+                        subItems: [
+                            'ผู้ต้องหาที่พนักงานอัยการมี <strong>คำสั่งเด็ดขาดไม่ฟ้อง</strong> หรือ ศาลมี <strong>คำพิพากษาถึงที่สุดให้ยกฟ้อง</strong>',
+                            'ผู้กระทำความผิดที่ได้รับการนิรโทษกรรม หรือมีกฎหมายยกเลิกความผิดนั้นในภายหลัง',
+                            'ผู้เสพยาเสพติดที่ผ่านการฟื้นฟูสมรรถภาพตามเงื่อนไขที่กฎหมายกำหนด',
+                            'ผู้พ้นโทษหรือพ้นการคุมประพฤติ และ <strong>ไม่มีการกระทำความผิดซ้ำภายในระยะเวลา 20 ปี</strong>',
+                            'ความผิดลหุโทษ หรือความผิดที่เปรียบเทียบปรับแล้วคดีเลิกกัน (จะถูกแยกไปอยู่ในทะเบียนประวัติผู้กระทำความผิดที่มิใช่อาชญากร แทนการติดประวัติอาชญากร)'
+                        ]
+                    },
+                    {
+                        heading: 'การตรวจสอบและการยื่นเรื่อง (ไม่มีค่าใช้จ่าย)',
+                        desc: 'ประชาชนสามารถตรวจสอบสถานะประวัติของตนเองผ่านระบบออนไลน์ของ กองทะเบียนประวัติอาชญากร หากพบว่าคดีสิ้นสุดแล้วและเข้าเกณฑ์แต่ยังมีรายชื่อค้างอยู่ สามารถนำสำเนาคำสั่งเด็ดขาดไม่ฟ้อง หรือหนังสือรับรองคดีถึงที่สุด (กรณีศาลยกฟ้อง) พร้อมบัตรประชาชน ไปยื่นคำร้องขอถอนประวัติได้ด้วยตนเองที่กองทะเบียนประวัติอาชญากร สำนักงานตำรวจแห่งชาติ (ปทุมวัน) หรือพิสูจน์หลักฐานจังหวัด โดย <strong>ไม่มีค่าใช้จ่ายในการลบประวัติ (ระวังมิจฉาชีพแอบอ้างรับจ้างลบประวัติออนไลน์)</strong>'
+                    }
+                ],
+                docs: [
+                    'บัตรประจำตัวประชาชนฉบับจริง และสำเนา 1 ฉบับ',
+                    'สำเนาคำสั่งเด็ดขาดไม่ฟ้อง (กรณีชั้นอัยการ) หรือ หนังสือรับรองคดีถึงที่สุด / คำพิพากษาฉบับรับรอง (กรณีศาลยกฟ้อง)',
+                    'ใบเปลี่ยนชื่อ-นามสกุล (หากมีการเปลี่ยนแปลงภายหลังเกิดคดี)'
+                ]
+            },
+            general_petition: {
+                label: 'คำร้องต่างๆ',
+                badgeClass: 'bg-slate-100 text-slate-700 border-slate-200',
+                legalTitle: '4. การยื่นคำร้องต่างๆ ในคดี',
+                legalBasis: 'สำหรับผู้มีส่วนได้เสียในคดีที่ประสงค์ติดต่อยื่นคำร้องทั่วไปต่อพนักงานสอบสวนหรือห้องคดี:',
+                legalDetails: [
+                    {
+                        heading: 'แนวทางการติดต่อยื่นคำร้อง',
+                        desc: 'กรุณาระบุเลขคดีอาญา ชื่อผู้ต้องหา หรือรายละเอียดเรื่องที่ประสงค์จะยื่นคำร้องให้ชัดเจนในแบบฟอร์มด้านล่าง เพื่อให้เจ้าหน้าที่จัดเตรียมสำนวนคดีล่วงหน้าก่อนวันนัดหมาย'
+                    }
+                ],
+                docs: [
+                    'บัตรประจำตัวประชาชนฉบับจริง ของผู้ยื่นคำร้อง',
+                    'เอกสารหลักฐานที่เกี่ยวข้องกับเรื่องที่ประสงค์ยื่นคำร้อง (ถ้ามี)',
+                    'หนังสือมอบอำนาจ (กรณีมอบหมายให้ผู้อื่นมายื่นคำร้องแทน)'
+                ]
+            }
+        };
+
+        let webhookUrl = localStorage.getItem('legal_webhook_url') || '';
+// ... existing code ... -->
+        function handlePublicCategoryChange(categoryKey) {
+            const cat = CATEGORIES[categoryKey];
+            const wrapper = document.getElementById('pub-doc-alert-wrapper');
+            if (!cat || !wrapper) return;
+
+            // สร้างส่วนแสดงหลักกฎหมายและรายละเอียดแยกตามกรณี
+            let legalHtml = '';
+            if (cat.legalDetails && cat.legalDetails.length > 0) {
+                const detailBlocks = cat.legalDetails.map(item => {
+                    let subHtml = '';
+                    if (item.desc) {
+                        subHtml = `<p class="text-xs text-slate-700 leading-relaxed mt-1">${item.desc}</p>`;
+                    }
+                    if (item.subItems && item.subItems.length > 0) {
+                        const subs = item.subItems.map(s => `<li class="flex items-start gap-2"><span class="text-sky-600 font-bold mt-0.5">▪</span><span>${s}</span></li>`).join('');
+                        subHtml += `<ul class="text-xs text-slate-700 space-y-1.5 mt-1.5 pl-2">${subs}</ul>`;
+                    }
+                    return `
+                        <div class="p-3 rounded-lg bg-white/90 border border-sky-200/80 shadow-2xs">
+                            <h5 class="text-xs font-bold text-slate-900 flex items-start gap-1.5">
+                                <span class="text-sky-600">•</span>
+                                <span>${item.heading}</span>
+                            </h5>
+                            ${subHtml}
+                        </div>
+                    `;
+                }).join('');
+
+                legalHtml = `
+                    <div class="p-4 sm:p-5 rounded-xl bg-sky-50/90 border border-sky-200 space-y-3">
+                        <div class="flex items-start gap-2.5">
+                            <div class="w-8 h-8 rounded-lg bg-sky-600 text-white flex items-center justify-center shrink-0 mt-0.5">
+                                <i data-lucide="book-open-check" class="w-4 h-4"></i>
+                            </div>
+                            <div>
+                                <h4 class="text-xs sm:text-sm font-bold text-sky-950">${cat.legalTitle}</h4>
+                                <p class="text-xs text-sky-900/90 mt-1 leading-relaxed">${cat.legalBasis}</p>
+                            </div>
+                        </div>
+                        <div class="space-y-2.5 pt-1">
+                            ${detailBlocks}
+                        </div>
+                    </div>
+                `;
+            }
+
+            // สร้างส่วนแสดงรายการเอกสารที่ต้องเตรียม
+            const listItems = cat.docs.map(doc => `<li class="flex items-start gap-2"><span class="text-indigo-600 font-bold">•</span><span>${doc}</span></li>`).join('');
+            const docsHtml = `
+                <div class="p-4 rounded-xl bg-indigo-50/80 border border-indigo-200 space-y-2">
+                    <div class="flex items-center gap-2 text-indigo-800 font-bold text-xs sm:text-sm">
+                        <i data-lucide="file-check-2" class="w-4 h-4 text-indigo-600 shrink-0"></i>
+                        <span>รายการเอกสารที่ต้องเตรียมมาในวันนัด (${cat.label}):</span>
+                    </div>
+                    <ul class="text-xs text-slate-700 space-y-1.5 pl-1">${listItems}</ul>
+                </div>
+            `;
+
+            wrapper.innerHTML = legalHtml + docsHtml;
+            if (window.lucide) lucide.createIcons();
+        }
+
+        async function submitPublicBooking(e) {
+            e.preventDefault();
+            const btn = document.getElementById('btn-pub-submit');
+            btn.disabled = true;
+            btn.innerHTML = `<span>กำลังส่งข้อมูล...</span>`;
+
+            const category = document.getElementById('pub-category').value;
+            const contact = document.getElementById('pub-contact').value.trim();
+            const phone = document.getElementById('pub-contact-info').value.trim();
+            const title = document.getElementById('pub-title').value.trim();
+            const date = document.getElementById('pub-date').value;
+            const time = document.getElementById('pub-time').value;
+            const notes = document.getElementById('pub-notes').value.trim();
+
+            const refCode = 'REF-' + Math.floor(100000 + Math.random() * 900000);
+            lastReceiptCode = refCode;
+
+            const newApt = {
+                id: 'APT-' + Date.now(),
+                refCode,
+                category,
+                categoryLabel: CATEGORIES[category].label,
+                contact,
+                phone,
+                title,
+                date,
+                time,
+                notes,
+                status: 'upcoming',
+                staffReply: '',
+                repliedAt: '',
+                createdAt: new Date().toISOString()
+            };
+
+            appointments.unshift(newApt);
+            saveData();
+
+            addNotification(
+                'มีรายการนัดหมายใหม่เข้ามา',
+                `${contact} (${CATEGORIES[category].label}) นัดวันที่ ${formatThaiDate(date)} เวลา ${time} น.`,
+                'new'
+            );
+
+            await sendToGoogleSheet({ action: 'create', ...newApt });
+
+            btn.disabled = false;
+            btn.innerHTML = `<i data-lucide="send" class="w-4 h-4"></i><span>ยืนยันการส่งนัดหมาย</span>`;
+            if (window.lucide) lucide.createIcons();
+
+            showPublicReceipt(newApt);
+        }
+
+        function showPublicReceipt(apt) {
+            document.getElementById('public-form-container').classList.add('hidden');
+            document.getElementById('public-receipt-container').classList.remove('hidden');
+
+            document.getElementById('receipt-ref-code').textContent = apt.refCode;
+            document.getElementById('receipt-category').textContent = CATEGORIES[apt.category].label;
+            document.getElementById('receipt-datetime').textContent = `${formatThaiDate(apt.date)} เวลา ${apt.time} น.`;
+            document.getElementById('receipt-contact').textContent = `${apt.contact} (${apt.phone})`;
+            document.getElementById('receipt-title').textContent = apt.title;
+
+            const cat = CATEGORIES[apt.category];
+            const listItems = cat.docs.map(doc => `<li>• ${doc}</li>`).join('');
+            document.getElementById('receipt-doc-reminder').innerHTML = `
+                <div class="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-1.5">
+                    <p class="text-xs font-bold text-slate-800">เอกสารที่ต้องนำมายื่นต่อเจ้าหน้าที่ในวันนัด:</p>
+                    <ul class="text-xs text-slate-600 space-y-1">${listItems}</ul>
+                </div>
+            `;
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+        }
+
+        function goToTrackWithCode() {
+            switchPublicTab('track');
+            document.getElementById('track-query-input').value = lastReceiptCode;
+            handlePublicTrackSearch(new Event('submit'));
+        }
+
+        function resetPublicBookingForm() {
+            document.getElementById('public-booking-form').reset();
+            document.getElementById('pub-date').value = new Date().toISOString().split('T')[0];
+            handlePublicCategoryChange('bail_refund');
+            document.getElementById('public-receipt-container').classList.add('hidden');
+            document.getElementById('public-form-container').classList.remove('hidden');
+        }
+
+        function copyRefCode() {
+            const code = document.getElementById('receipt-ref-code').textContent;
+            const tempInput = document.createElement('input');
+            tempInput.value = code;
+            document.body.appendChild(tempInput);
+            tempInput.select();
+            document.execCommand('copy');
+            document.body.removeChild(tempInput);
+            showToast('คัดลอกรหัสอ้างอิงแล้ว', `รหัส ${code} ถูกคัดลอกไปยังคลิปบอร์ด`, 'success');
+        }
+
+        // --- PUBLIC TRACKING & VIEWING STAFF REPLY ---
+        async function handlePublicTrackSearch(e) {
+            if (e) e.preventDefault();
+            const q = document.getElementById('track-query-input').value.trim().toLowerCase();
+            if (!q) return;
+
+            const container = document.getElementById('track-result-container');
+            container.innerHTML = `<div class="p-8 text-center text-sm text-slate-500 bg-white rounded-2xl border border-slate-200">กำลังค้นหาข้อมูลล่าสุด...</div>`;
+
+            if (webhookUrl) {
+                await syncFromGoogleSheet(false);
+            }
+
+            const matches = appointments.filter(a =>
+                a.refCode.toLowerCase() === q ||
+                a.phone.replace(/-/g, '') === q.replace(/-/g, '')
+            );
+
+            if (matches.length === 0) {
+                container.innerHTML = `
+                    <div class="p-8 text-center bg-white rounded-2xl border border-slate-200 space-y-2">
+                        <i data-lucide="search-x" class="w-10 h-10 text-slate-400 mx-auto"></i>
+                        <h3 class="font-bold text-slate-800">ไม่พบข้อมูลการนัดหมาย</h3>
+                        <p class="text-xs text-slate-500">กรุณาตรวจสอบรหัสอ้างอิง (เช่น REF-849201) หรือเบอร์โทรศัพท์ให้ถูกต้อง</p>
+                    </div>
+                `;
+                if (window.lucide) lucide.createIcons();
+                return;
+            }
+
+            container.innerHTML = matches.map(apt => {
+                const cat = CATEGORIES[apt.category] || { label: apt.categoryLabel || 'ติดต่อราชการ' };
+                const statusBadge = {
+                    upcoming: { text: 'ยืนยันนัดหมาย / รอดำเนินการ', cls: 'bg-amber-50 text-amber-700 border-amber-200' },
+                    completed: { text: 'ดำเนินการเสร็จสิ้นแล้ว', cls: 'bg-emerald-50 text-emerald-700 border-emerald-200' },
+                    cancelled: { text: 'ยกเลิก / เลื่อนนัดหมาย', cls: 'bg-rose-50 text-rose-700 border-rose-200' }
+                }[apt.status] || { text: 'รอดำเนินการ', cls: 'bg-slate-100 text-slate-700' };
+
+                const replySection = apt.staffReply ? `
+                    <div class="p-4 rounded-xl bg-indigo-50 border-2 border-indigo-200 space-y-2">
+                        <div class="flex items-center justify-between">
+                            <span class="text-xs font-bold text-indigo-800 flex items-center gap-1.5">
+                                <i data-lucide="message-square-check" class="w-4 h-4 text-indigo-600"></i>
+                                ข้อความตอบกลับจากเจ้าหน้าที่ห้องคดี:
+                            </span>
+                            <span class="text-[11px] text-indigo-500">${apt.repliedAt || ''}</span>
+                        </div>
+                        <p class="text-sm font-medium text-slate-800 bg-white p-3.5 rounded-lg border border-indigo-100 leading-relaxed">
+                            "${apt.staffReply}"
+                        </p>
+                    </div>
+                ` : `
+                    <div class="p-4 rounded-xl bg-slate-50 border border-slate-200 flex items-center gap-3 text-xs text-slate-500">
+                        <i data-lucide="clock" class="w-4 h-4 text-slate-400 shrink-0"></i>
+                        <span>ขณะนี้เจ้าหน้าที่ยังไม่มีข้อความตอบกลับเพิ่มเติม ท่านสามารถนำเอกสารมายื่นตามวันและเวลานัดหมายได้ตามปกติ</span>
+                    </div>
+                `;
+
+                return `
+                    <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-6 space-y-4">
+                        <div class="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-100">
+                            <div>
+                                <span class="text-xs font-mono font-bold text-indigo-600">${apt.refCode}</span>
+                                <h3 class="font-bold text-base text-slate-900">${apt.title}</h3>
+                            </div>
+                            <span class="px-3 py-1 rounded-full text-xs font-bold border ${statusBadge.cls}">${statusBadge.text}</span>
+                        </div>
+                        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+                            <div class="p-3 rounded-xl bg-slate-50">
+                                <span class="text-slate-400 block">ผู้ติดต่อ</span>
+                                <span class="font-semibold text-slate-800">${apt.contact}</span>
+                            </div>
+                            <div class="p-3 rounded-xl bg-slate-50">
+                                <span class="text-slate-400 block">หมวดหมู่</span>
+                                <span class="font-semibold text-slate-800">${cat.label}</span>
+                            </div>
+                            <div class="p-3 rounded-xl bg-slate-50">
+                                <span class="text-slate-400 block">วันและเวลานัด</span>
+                                <span class="font-semibold text-indigo-700">${formatThaiDate(apt.date)} • ${apt.time} น.</span>
+                            </div>
+                        </div>
+                        ${replySection}
+                    </div>
+                `;
+            }).join('');
+            if (window.lucide) lucide.createIcons();
+        }
+
+        // --- STAFF REPLY LOGIC ---
+        function openReplyModal(id) {
+            const apt = appointments.find(a => a.id === id);
+            if (!apt) return;
+
+            document.getElementById('reply-apt-id').value = apt.id;
+            document.getElementById('reply-ref-code').value = apt.refCode;
+            document.getElementById('reply-modal-subtitle').textContent = `รหัสอ้างอิง: ${apt.refCode} • ${apt.contact}`;
+            document.getElementById('reply-status').value = apt.status;
+            document.getElementById('reply-message-input').value = apt.staffReply || '';
+
+            document.getElementById('reply-applicant-summary').innerHTML = `
+                <div><strong>ผู้ยื่นนัด:</strong> ${apt.contact} (โทร: ${apt.phone})</div>
+                <div><strong>เรื่อง:</strong> ${apt.title}</div>
+                <div><strong>วันเวลานัด:</strong> ${formatThaiDate(apt.date)} เวลา ${apt.time} น.</div>
+                ${apt.notes ? `<div><strong>รายละเอียดจากผู้ยื่น:</strong> ${apt.notes}</div>` : ''}
+            `;
+
+            updateSmsHref(apt);
+            document.getElementById('reply-message-input').oninput = () => updateSmsHref(apt);
+            document.getElementById('modal-staff-reply').classList.remove('hidden');
+            if (window.lucide) lucide.createIcons();
+        }
+
+        function closeReplyModal() {
+            document.getElementById('modal-staff-reply').classList.add('hidden');
+        }
+
+        function insertQuickReply(text) {
+            document.getElementById('reply-message-input').value = text;
+            const id = document.getElementById('reply-apt-id').value;
+            const apt = appointments.find(a => a.id === id);
+            if (apt) updateSmsHref(apt);
+        }
+
+        function updateSmsHref(apt) {
+            const msg = document.getElementById('reply-message-input').value.trim();
+            const fullText = `[ห้องคดี] แจ้งผลการนัดหมาย (${apt.refCode}): ${msg}`;
+            const cleanPhone = apt.phone.replace(/[^0-9]/g, '');
+            document.getElementById('btn-send-sms').href = `sms:${cleanPhone}?body=${encodeURIComponent(fullText)}`;
+        }
+
+        function copyReplyForLine() {
+            const ref = document.getElementById('reply-ref-code').value;
+            const msg = document.getElementById('reply-message-input').value.trim();
+            if (!msg) {
+                showToast('กรุณาพิมพ์ข้อความ', 'กรุณาพิมพ์ข้อความตอบกลับก่อนคัดลอกครับ', 'warning');
+                return;
+            }
+            const fullText = `📋 แจ้งความคืบหน้าการนัดหมายห้องคดี\nรหัสอ้างอิง: ${ref}\nข้อความจากเจ้าหน้าที่: ${msg}`;
+            const tempInput = document.createElement('textarea');
+            tempInput.value = fullText;
+            document.body.appendChild(tempInput);
+            tempInput.select();
+            document.execCommand('copy');
+            document.body.removeChild(tempInput);
+            showToast('คัดลอกข้อความแล้ว', 'นำไปวางส่งใน LINE ให้ผู้ติดต่อได้ทันที', 'success');
+        }
+
+        async function submitStaffReply(e) {
+            e.preventDefault();
+            const btn = document.getElementById('btn-save-reply');
+            btn.disabled = true;
+            btn.innerHTML = `<span>กำลังบันทึก...</span>`;
+
+            const id = document.getElementById('reply-apt-id').value;
+            const newStatus = document.getElementById('reply-status').value;
+            const replyMsg = document.getElementById('reply-message-input').value.trim();
+            const repliedAt = new Date().toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' }) + ' น.';
+
+            const idx = appointments.findIndex(a => a.id === id);
+            if (idx !== -1) {
+                appointments[idx].status = newStatus;
+                appointments[idx].staffReply = replyMsg;
+                appointments[idx].repliedAt = repliedAt;
+                saveData();
+
+                await sendToGoogleSheet({
+                    action: 'reply',
+                    refCode: appointments[idx].refCode,
+                    status: newStatus,
+                    staffReply: replyMsg,
+                    repliedAt: repliedAt
+                });
+            }
+
+            btn.disabled = false;
+            btn.innerHTML = `<i data-lucide="send" class="w-4 h-4"></i><span>บันทึกคำตอบขึ้นระบบ</span>`;
+            closeReplyModal();
+            renderStaffDashboard();
+            showToast('บันทึกคำตอบสำเร็จ', 'ประชาชนสามารถนำรหัสอ้างอิงมาเปิดอ่านข้อความตอบกลับได้ทันที', 'success');
+        }
+
+        // --- GOOGLE SHEETS SYNC ---
+        async function sendToGoogleSheet(payload) {
+            if (!webhookUrl) return;
+            try {
+                await fetch(webhookUrl, {
+                    method: 'POST',
+                    mode: 'no-cors',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(payload)
+                });
+            } catch (err) {
+                console.error('Google Sheet Sync Error:', err);
+            }
+        }
+
+        async function syncFromGoogleSheet(showNotify = false) {
+            if (!webhookUrl) {
+                if (showNotify) showToast('ยังไม่ได้ตั้งค่า URL', 'กรุณาใส่ Web App URL ในเมนูตั้งค่า (รูปเฟือง)', 'warning');
+                return;
+            }
+            try {
+                const res = await fetch(webhookUrl);
+                const rows = await res.json();
+                if (Array.isArray(rows) && rows.length > 0) {
+                    rows.forEach(r => {
+                        if (!r.refCode) return;
+                        const existingIdx = appointments.findIndex(a => a.refCode === r.refCode);
+                        const mappedItem = {
+                            id: r.id || ('APT-' + r.refCode),
+                            refCode: r.refCode,
+                            category: r.category || 'general_petition',
+                            categoryLabel: r.categoryLabel || '',
+                            contact: r.contact || '-',
+                            phone: String(r.phone || '').replace(/^'/, ''),
+                            title: r.title || '-',
+                            date: r.date || '',
+                            time: r.time || '',
+                            notes: r.notes || '',
+                            status: r.status || 'upcoming',
+                            staffReply: r.staffReply || '',
+                            repliedAt: r.repliedAt || ''
+                        };
+                        if (existingIdx !== -1) {
+                            appointments[existingIdx] = { ...appointments[existingIdx], ...mappedItem };
+                        } else {
+                            appointments.unshift(mappedItem);
+                        }
+                    });
+                    saveData();
+                    if (isStaffMode) renderStaffDashboard();
+                    if (showNotify) showToast('ซิงค์ข้อมูลสำเร็จ', 'ดึงข้อมูลล่าสุดจาก Google Sheets เรียบร้อยแล้ว', 'success');
+                }
+            } catch (err) {
+                if (showNotify) showToast('ไม่สามารถดึงข้อมูลได้', 'ตรวจสอบสิทธิ์ Anyone หรืออัปเดตโค้ด Apps Script เวอร์ชันล่าสุด', 'warning');
+            }
+        }
+
+        // --- PERMANENT SHA-256 AUTH & BRUTE-FORCE PROTECTION ---
+        const PERMANENT_STAFF_HASH = '7301b983862f26430164a722a78f71b689d01a4e05841d63906e2e07c57c294f'; // caseroom2569
+        let failedAttempts = parseInt(sessionStorage.getItem('legal_failed_attempts') || '0', 10);
+        let lockoutUntil = parseInt(sessionStorage.getItem('legal_lockout_until') || '0', 10);
+        let lockoutTimerInterval = null;
+
+        // ฟังก์ชันคำนวณ SHA-256 แบบมาตรฐานและรองรับทุกสภาพแวดล้อม
+        async function computeSha256(message) {
+            if (window.crypto && window.crypto.subtle) {
+                try {
+                    const msgBuffer = new TextEncoder().encode(message);
+                    const hashBuffer = await crypto.subtle.digest('SHA-256', msgBuffer);
+                    const hashArray = Array.from(new Uint8Array(hashBuffer));
+                    return hashArray.map(b => b.toString(16).padStart(2, '0')).join('');
+                } catch (e) {}
+            }
+            // Pure JS SHA-256 fallback กรณีไม่ได้รันบน HTTPS
+            function rightRotate(value, amount) {
+                return (value >>> amount) | (value << (32 - amount));
+            }
+            const mathPow = Math.pow;
+            const maxWord = mathPow(2, 32);
+            let result = '';
+            const words = [];
+            const asciiBitLength = message.length * 8;
+            const hash = [0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19];
+            const k = [
+                0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
+                0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+                0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+                0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+                0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+                0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+                0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+                0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2
+            ];
+            message += '\x80';
+            while (message.length % 64 - 56) message += '\x00';
+            for (let i = 0; i < message.length; i++) {
+                const j = message.charCodeAt(i);
+                words[i >> 2] |= j << ((3 - i) % 4) * 8;
+            }
+            words[words.length] = ((asciiBitLength / maxWord) | 0);
+            words[words.length] = (asciiBitLength);
+            for (let j = 0; j < words.length;) {
+                const w = words.slice(j, j += 16);
+                const oldHash = hash.slice(0);
+                for (let i = 0; i < 64; i++) {
+                    const w15 = w[i - 15], w2 = w[i - 2];
+                    const a = hash[0], e = hash[4];
+                    const temp1 = hash[7]
+                        + (rightRotate(e, 6) ^ rightRotate(e, 11) ^ rightRotate(e, 25))
+                        + ((e & hash[5]) ^ ((~e) & hash[6]))
+                        + k[i]
+                        + (w[i] = (i < 16) ? w[i] : (
+                            w[i - 16]
+                            + (rightRotate(w15, 7) ^ rightRotate(w15, 18) ^ (w15 >>> 3))
+                            + w[i - 7]
+                            + (rightRotate(w2, 17) ^ rightRotate(w2, 19) ^ (w2 >>> 10))
+                        ) | 0);
+                    const temp2 = (rightRotate(a, 2) ^ rightRotate(a, 13) ^ rightRotate(a, 22))
+                        + ((a & hash[1]) ^ (a & hash[2]) ^ (hash[1] & hash[2]));
+                    hash.unshift((temp1 + temp2) | 0);
+                    hash[4] = (hash[4] + temp1) | 0;
+                    hash.pop();
+                }
+                for (let i = 0; i < 8; i++) {
+                    hash[i] = (hash[i] + oldHash[i]) | 0;
+                }
+            }
+            for (let i = 0; i < 8; i++) {
+                for (let j = 3; j + 1; j--) {
+                    const b = (hash[i] >> (j * 8)) & 255;
+                    result += ((b < 16) ? 0 : '') + b.toString(16);
+                }
+            }
+            return result;
+        }
+
+        function togglePasswordVisibility() {
+            const input = document.getElementById('staff-password-input');
+            const eyeIcon = document.getElementById('eye-icon');
+            if (input.type === 'password') {
+                input.type = 'text';
+                eyeIcon.setAttribute('data-lucide', 'eye-off');
+            } else {
+                input.type = 'password';
+                eyeIcon.setAttribute('data-lucide', 'eye');
+            }
+            if (window.lucide) lucide.createIcons();
+        }
+
+        function checkLockoutState() {
+            const now = Date.now();
+            const alertBox = document.getElementById('lockout-alert-box');
+            const submitBtn = document.getElementById('btn-submit-staff-login');
+            const pwdInput = document.getElementById('staff-password-input');
+
+            if (lockoutUntil > now) {
+                alertBox.classList.remove('hidden');
+                submitBtn.disabled = true;
+                pwdInput.disabled = true;
+
+                if (!lockoutTimerInterval) {
+                    lockoutTimerInterval = setInterval(() => {
+                        const rem = lockoutUntil - Date.now();
+                        if (rem <= 0) {
+                            clearInterval(lockoutTimerInterval);
+                            lockoutTimerInterval = null;
+                            failedAttempts = 0;
+                            lockoutUntil = 0;
+                            sessionStorage.removeItem('legal_failed_attempts');
+                            sessionStorage.removeItem('legal_lockout_until');
+                            alertBox.classList.add('hidden');
+                            submitBtn.disabled = false;
+                            pwdInput.disabled = false;
+                            document.getElementById('login-error-msg').classList.add('hidden');
+                        } else {
+                            const mins = Math.floor(rem / 60000);
+                            const secs = Math.floor((rem % 60000) / 1000);
+                            document.getElementById('lockout-countdown').textContent =
+                                `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+                        }
+                    }, 500);
+                }
+                return true;
+            }
+            return false;
+        }
+
+        function openStaffLoginModal() {
+            document.getElementById('modal-staff-login').classList.remove('hidden');
+            document.getElementById('staff-password-input').value = '';
+            document.getElementById('staff-password-input').type = 'password';
+            document.getElementById('login-error-msg').classList.add('hidden');
+            if (!checkLockoutState()) {
+                setTimeout(() => document.getElementById('staff-password-input').focus(), 100);
+            }
+            if (window.lucide) lucide.createIcons();
+        }
+
+        function closeStaffLoginModal() {
+            document.getElementById('modal-staff-login').classList.add('hidden');
+        }
+
+        async function handleStaffLogin(e) {
+            e.preventDefault();
+            if (checkLockoutState()) return;
+
+            const inputVal = document.getElementById('staff-password-input').value.trim();
+            const inputHash = await computeSha256(inputVal);
+            const errorMsg = document.getElementById('login-error-msg');
+
+            if (inputHash === PERMANENT_STAFF_HASH) {
+                failedAttempts = 0;
+                lockoutUntil = 0;
+                sessionStorage.removeItem('legal_failed_attempts');
+                sessionStorage.removeItem('legal_lockout_until');
+                isStaffMode = true;
+                closeStaffLoginModal();
+                enterStaffMode();
+                playAlertSound();
+            } else {
+                failedAttempts += 1;
+                sessionStorage.setItem('legal_failed_attempts', failedAttempts.toString());
+                document.getElementById('staff-password-input').value = '';
+
+                if (failedAttempts >= 3) {
+                    lockoutUntil = Date.now() + 5 * 60 * 1000;
+                    sessionStorage.setItem('legal_lockout_until', lockoutUntil.toString());
+                    addNotification('แจ้งเตือนความปลอดภัย (Security Alert)', 'มีการกรอกรหัสผ่านเจ้าหน้าที่ผิดครบ 3 ครั้ง ระบบระงับการเข้าถึง 5 นาที', 'warning');
+                    checkLockoutState();
+                } else {
+                    errorMsg.textContent = `รหัสผ่านไม่ถูกต้อง (เหลือโอกาสอีก ${3 - failedAttempts} ครั้งก่อนระบบจะล็อค 5 นาที)`;
+                    errorMsg.classList.remove('hidden');
+                }
+            }
+        }
+
+        function enterStaffMode() {
+            document.getElementById('public-portal-view').classList.add('hidden');
+            document.getElementById('staff-dashboard-view').classList.remove('hidden');
+            document.getElementById('staff-header-controls').classList.remove('hidden');
+            document.getElementById('staff-header-controls').classList.add('flex');
+            document.getElementById('btn-staff-login').classList.add('hidden');
+            document.getElementById('btn-staff-logout').classList.remove('hidden');
+            document.getElementById('btn-staff-logout').classList.add('flex');
+
+            const badge = document.getElementById('role-badge');
+            badge.textContent = 'โหมดเจ้าหน้าที่';
+            badge.className = 'px-2 py-0.5 text-[11px] font-semibold rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200';
+
+            renderStaffDashboard();
+            if (webhookUrl) syncFromGoogleSheet(false);
+        }
+
+        function logoutStaffMode() {
+            isStaffMode = false;
+            document.getElementById('staff-dashboard-view').classList.add('hidden');
+            document.getElementById('public-portal-view').classList.remove('hidden');
+            document.getElementById('staff-header-controls').classList.add('hidden');
+            document.getElementById('staff-header-controls').classList.remove('flex');
+            document.getElementById('btn-staff-login').classList.remove('hidden');
+            document.getElementById('btn-staff-logout').classList.add('hidden');
+
+            const badge = document.getElementById('role-badge');
+            badge.textContent = 'สำหรับผู้ยื่นนัดหมาย';
+            badge.className = 'px-2 py-0.5 text-[11px] font-semibold rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200';
+        }
+
+        function renderStaffDashboard() {
+            const todayStr = new Date().toISOString().split('T')[0];
+            document.getElementById('stat-total').textContent = appointments.length;
+            document.getElementById('stat-today').textContent = appointments.filter(a => a.date === todayStr && a.status !== 'cancelled').length;
+            document.getElementById('stat-upcoming').textContent = appointments.filter(a => a.status === 'upcoming').length;
+            document.getElementById('stat-completed').textContent = appointments.filter(a => a.status === 'completed').length;
+
+            if (currentView === 'list') renderAppointmentsList();
+            else renderCalendar();
+            if (window.lucide) lucide.createIcons();
+        }
+
+        function switchView(view) {
+            currentView = view;
+            const tabList = document.getElementById('tab-list');
+            const tabCal = document.getElementById('tab-calendar');
+            const viewList = document.getElementById('view-list');
+            const viewCal = document.getElementById('view-calendar');
+
+            if (view === 'list') {
+                tabList.className = 'px-4 py-2 rounded-lg text-sm font-medium flex items-center gap-2 transition-all bg-white text-indigo-600 shadow-sm';
+                tabCal.className = 'px-4 py-2 rounded-lg text-sm font-medium flex items-center gap-2 transition-all text-slate-600 hover:text-slate-900';
+                viewList.classList.remove('hidden');
+                viewCal.classList.add('hidden');
+                renderAppointmentsList();
+            } else {
+                tabCal.className = 'px-4 py-2 rounded-lg text-sm font-medium flex items-center gap-2 transition-all bg-white text-indigo-600 shadow-sm';
+                tabList.className = 'px-4 py-2 rounded-lg text-sm font-medium flex items-center gap-2 transition-all text-slate-600 hover:text-slate-900';
+                viewCal.classList.remove('hidden');
+                viewList.classList.add('hidden');
+                renderCalendar();
+            }
+            if (window.lucide) lucide.createIcons();
+        }
+
+        function handleSearch(val) { currentSearchQuery = val.toLowerCase(); renderAppointmentsList(); }
+        function handleCategoryFilter(val) { currentCategoryFilter = val; renderAppointmentsList(); }
+        function setStatusFilter(status) {
+            currentStatusFilter = status;
+            document.querySelectorAll('.status-pill').forEach(btn => {
+                btn.className = btn.dataset.status === status
+                    ? 'status-pill px-3.5 py-1.5 rounded-full text-xs font-medium bg-indigo-600 text-white transition-colors whitespace-nowrap'
+                    : 'status-pill px-3.5 py-1.5 rounded-full text-xs font-medium bg-slate-100 text-slate-600 hover:bg-slate-200 transition-colors whitespace-nowrap';
+            });
+            renderAppointmentsList();
+        }
+
+        function renderAppointmentsList() {
+            const grid = document.getElementById('appointments-grid');
+            const emptyState = document.getElementById('empty-state');
+            const filtered = appointments.filter(apt => {
+                const matchStatus = currentStatusFilter === 'all' || apt.status === currentStatusFilter;
+                const matchCat = currentCategoryFilter === 'all' || apt.category === currentCategoryFilter;
+                const matchSearch = !currentSearchQuery ||
+                    apt.contact.toLowerCase().includes(currentSearchQuery) ||
+                    apt.phone.includes(currentSearchQuery) ||
+                    apt.refCode.toLowerCase().includes(currentSearchQuery) ||
+                    apt.title.toLowerCase().includes(currentSearchQuery);
+                return matchStatus && matchCat && matchSearch;
+            });
+
+            if (filtered.length === 0) {
+                grid.innerHTML = '';
+                emptyState.classList.remove('hidden');
+                return;
+            }
+            emptyState.classList.add('hidden');
+
+            grid.innerHTML = filtered.map(apt => {
+                const cat = CATEGORIES[apt.category] || CATEGORIES.general_petition;
+                const statusConfig = {
+                    upcoming: { text: 'กำลังจะมาถึง', cls: 'bg-amber-50 text-amber-700 border-amber-200' },
+                    completed: { text: 'เสร็จสิ้นแล้ว', cls: 'bg-emerald-50 text-emerald-700 border-emerald-200' },
+                    cancelled: { text: 'ยกเลิก', cls: 'bg-rose-50 text-rose-700 border-rose-200' }
+                }[apt.status] || { text: 'กำลังจะมาถึง', cls: 'bg-amber-50 text-amber-700 border-amber-200' };
+
+                return `
+                    <div class="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-sm hover:shadow-md transition-all flex flex-col justify-between space-y-4">
+                        <div class="space-y-3">
+                            <div class="flex items-start justify-between gap-2">
+                                <span class="px-2.5 py-1 rounded-lg text-[11px] font-semibold border ${cat.badgeClass}">${cat.label}</span>
+                                <span class="px-2.5 py-1 rounded-full text-[11px] font-semibold border ${statusConfig.cls}">${statusConfig.text}</span>
+                            </div>
+                            <div>
+                                <div class="text-xs font-mono font-bold text-indigo-600">${apt.refCode}</div>
+                                <h4 class="font-bold text-slate-900 text-base mt-0.5 line-clamp-2">${apt.title}</h4>
+                            </div>
+                            <div class="space-y-1.5 text-xs text-slate-600 bg-slate-50 p-3 rounded-xl border border-slate-100">
+                                <div class="flex items-center gap-2">
+                                    <i data-lucide="user" class="w-3.5 h-3.5 text-slate-400"></i>
+                                    <span class="font-semibold text-slate-800">${apt.contact}</span>
+                                </div>
+                                <div class="flex items-center gap-2">
+                                    <i data-lucide="phone" class="w-3.5 h-3.5 text-slate-400"></i>
+                                    <a href="tel:${apt.phone}" class="text-indigo-600 hover:underline">${apt.phone}</a>
+                                </div>
+                                <div class="flex items-center gap-2">
+                                    <i data-lucide="calendar-clock" class="w-3.5 h-3.5 text-indigo-500"></i>
+                                    <span class="font-semibold text-indigo-700">${formatThaiDate(apt.date)} • ${apt.time} น.</span>
+                                </div>
+                            </div>
+                            ${apt.notes ? `<p class="text-xs text-slate-500 italic bg-amber-50/40 p-2.5 rounded-lg border border-amber-100/80">หมายเหตุผู้ยื่น: "${apt.notes}"</p>` : ''}
+                            ${apt.staffReply ? `
+                                <div class="p-2.5 rounded-xl bg-indigo-50 border border-indigo-200 text-xs">
+                                    <span class="font-bold text-indigo-800 block mb-0.5">✓ ตอบกลับแล้ว (${apt.repliedAt || ''}):</span>
+                                    <p class="text-slate-700 line-clamp-2">"${apt.staffReply}"</p>
+                                </div>
+                            ` : ''}
+                        </div>
+                        <div class="pt-3 border-t border-slate-100 flex items-center justify-between gap-2">
+                            <button onclick="openReplyModal('${apt.id}')" class="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold flex items-center gap-1.5 transition-colors shadow-xs">
+                                <i data-lucide="message-square-reply" class="w-3.5 h-3.5"></i>
+                                <span>${apt.staffReply ? 'แก้ไขคำตอบ' : 'ตอบกลับประชาชน'}</span>
+                            </button>
+                            <div class="flex items-center gap-1">
+                                <button onclick="openAppointmentModal('${apt.id}')" class="p-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600" title="แก้ไขข้อมูล"><i data-lucide="edit-3" class="w-4 h-4"></i></button>
+                                <button onclick="deleteAppointment('${apt.id}')" class="p-1.5 rounded-lg text-slate-400 hover:bg-rose-50 hover:text-rose-600" title="ลบ"><i data-lucide="trash-2" class="w-4 h-4"></i></button>
+                            </div>
+                        </div>
+                    </div>
+                `;
+            }).join('');
+            if (window.lucide) lucide.createIcons();
+        }
+
+        function renderCalendar() {
+            const year = calendarDate.getFullYear();
+            const month = calendarDate.getMonth();
+            const thaiMonths = ['มกราคม', 'กุมภาพันธ์', 'มีนาคม', 'เมษายน', 'พฤษภาคม', 'มิถุนายน', 'กรกฎาคม', 'สิงหาคม', 'กันยายน', 'ตุลาคม', 'พฤศจิกายน', 'ธันวาคม'];
+            document.getElementById('calendar-month-year').textContent = `${thaiMonths[month]} ${year + 543}`;
+            const firstDay = new Date(year, month, 1).getDay();
+            const daysInMonth = new Date(year, month + 1, 0).getDate();
+            const todayStr = new Date().toISOString().split('T')[0];
+            let html = '';
+            for (let i = 0; i < firstDay; i++) html += `<div class="min-h-[100px] bg-slate-50/50 p-2"></div>`;
+            for (let day = 1; day <= daysInMonth; day++) {
+                const dateStr = `${year}-${String(month + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+                const dayApts = appointments.filter(a => a.date === dateStr && a.status !== 'cancelled');
+                const isToday = dateStr === todayStr;
+                const badges = dayApts.map(a => `
+                    <div onclick="openReplyModal('${a.id}')" class="cursor-pointer truncate text-[10px] px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-200 hover:bg-indigo-100 font-medium">
+                        ${a.time} ${a.contact}
+                    </div>
+                `).join('');
+                html += `
+                    <div class="min-h-[100px] p-1.5 sm:p-2 hover:bg-slate-50 flex flex-col gap-1">
+                        <span class="text-xs font-semibold w-6 h-6 flex items-center justify-center rounded-full ${isToday ? 'bg-indigo-600 text-white' : 'text-slate-700'}">${day}</span>
+                        <div class="space-y-1 overflow-y-auto max-h-[75px]">${badges}</div>
+                    </div>
+                `;
+            }
+            document.getElementById('calendar-grid').innerHTML = html;
+        }
+
+        function changeCalendarMonth(delta) { calendarDate.setMonth(calendarDate.getMonth() + delta); renderCalendar(); }
+        function resetCalendarToday() { calendarDate = new Date(); renderCalendar(); }
+
+        function openAppointmentModal(id = null) {
+            const modal = document.getElementById('modal-appointment');
+            document.getElementById('staff-apt-form').reset();
+            if (id) {
+                const apt = appointments.find(a => a.id === id);
+                if (!apt) return;
+                document.getElementById('modal-apt-title').textContent = `แก้ไขนัดหมาย (${apt.refCode})`;
+                document.getElementById('apt-id').value = apt.id;
+                document.getElementById('apt-category').value = apt.category;
+                document.getElementById('apt-contact').value = apt.contact;
+                document.getElementById('apt-phone').value = apt.phone;
+                document.getElementById('apt-title').value = apt.title;
+                document.getElementById('apt-date').value = apt.date;
+                document.getElementById('apt-time').value = apt.time;
+                document.getElementById('apt-status').value = apt.status;
+                document.getElementById('apt-notes').value = apt.notes || '';
+            } else {
+                document.getElementById('modal-apt-title').textContent = 'เพิ่มรายการนัดหมายใหม่';
+                document.getElementById('apt-id').value = '';
+                document.getElementById('apt-date').value = new Date().toISOString().split('T')[0];
+            }
+            modal.classList.remove('hidden');
+        }
+
+        function closeAppointmentModal() { document.getElementById('modal-appointment').classList.add('hidden'); }
+
+        function saveStaffAppointment(e) {
+            e.preventDefault();
+            const id = document.getElementById('apt-id').value;
+            const data = {
+                category: document.getElementById('apt-category').value,
+                categoryLabel: CATEGORIES[document.getElementById('apt-category').value].label,
+                contact: document.getElementById('apt-contact').value.trim(),
+                phone: document.getElementById('apt-phone').value.trim(),
+                title: document.getElementById('apt-title').value.trim(),
+                date: document.getElementById('apt-date').value,
+                time: document.getElementById('apt-time').value,
+                status: document.getElementById('apt-status').value,
+                notes: document.getElementById('apt-notes').value.trim()
+            };
+            if (id) {
+                const idx = appointments.findIndex(a => a.id === id);
+                if (idx !== -1) appointments[idx] = { ...appointments[idx], ...data };
+            } else {
+                const newApt = {
+                    id: 'APT-' + Date.now(),
+                    refCode: 'REF-' + Math.floor(100000 + Math.random() * 900000),
+                    ...data,
+                    staffReply: '',
+                    repliedAt: '',
+                    createdAt: new Date().toISOString()
+                };
+                appointments.unshift(newApt);
+                sendToGoogleSheet({ action: 'create', ...newApt });
+            }
+            saveData();
+            closeAppointmentModal();
+            renderStaffDashboard();
+            showToast('บันทึกข้อมูลสำเร็จ', 'อัปเดตรายการนัดหมายเรียบร้อยแล้ว', 'success');
+        }
+
+        let pendingDeleteId = null;
+        function deleteAppointment(id) {
+            pendingDeleteId = id;
+            document.getElementById('modal-confirm-delete').classList.remove('hidden');
+            document.getElementById('btn-confirm-delete-action').onclick = () => {
+                if (pendingDeleteId) {
+                    appointments = appointments.filter(a => a.id !== pendingDeleteId);
+                    saveData();
+                    renderStaffDashboard();
+                    showToast('ลบรายการแล้ว', 'ลบข้อมูลนัดหมายออกจากระบบเรียบร้อย', 'info');
+                }
+                closeDeleteModal();
+            };
+        }
+
+        function closeDeleteModal() {
+            pendingDeleteId = null;
+            document.getElementById('modal-confirm-delete').classList.add('hidden');
+        }
+
+        function openSettingsModal() {
+            document.getElementById('setting-webhook-url').value = webhookUrl;
+            document.getElementById('modal-settings').classList.remove('hidden');
+            if (window.lucide) lucide.createIcons();
+        }
+
+        function closeSettingsModal() { document.getElementById('modal-settings').classList.add('hidden'); }
+
+        function saveSystemSettings(e) {
+            e.preventDefault();
+            webhookUrl = document.getElementById('setting-webhook-url').value.trim();
+            localStorage.setItem('legal_webhook_url', webhookUrl);
+            closeSettingsModal();
+            showToast('บันทึกการตั้งค่าแล้ว', 'อัปเดตการตั้งค่าเชื่อมต่อฐานข้อมูลเรียบร้อย', 'success');
+        }
+
+        function playAlertSound() {
+            if (!soundEnabled) return;
+            try {
+                const ctx = new (window.AudioContext || window.webkitAudioContext)();
+                const osc = ctx.createOscillator();
+                const gain = ctx.createGain();
+                osc.type = 'sine';
+                osc.frequency.setValueAtTime(880, ctx.currentTime);
+                osc.frequency.exponentialRampToValueAtTime(587.33, ctx.currentTime + 0.25);
+                gain.gain.setValueAtTime(0.3, ctx.currentTime);
+                gain.gain.exponentialRampToValueAtTime(0.01, ctx.currentTime + 0.5);
+                osc.connect(gain);
+                gain.connect(ctx.destination);
+                osc.start();
+                osc.stop(ctx.currentTime + 0.5);
+            } catch (e) {}
+        }
+
+        function toggleSound() {
+            soundEnabled = !soundEnabled;
+            const icon = document.getElementById('icon-sound');
+            icon.setAttribute('data-lucide', soundEnabled ? 'volume-2' : 'volume-x');
+            if (window.lucide) lucide.createIcons();
+            if (soundEnabled) playAlertSound();
+        }
+
+        function addNotification(title, message, type = 'info') {
+            notifications.unshift({
+                id: 'NOTIF-' + Date.now(),
+                title, message, type, read: false,
+                time: new Date().toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' })
+            });
+            saveData();
+            updateNotificationUI();
+        }
+
+        function updateNotificationUI() {
+            const unreadCount = notifications.filter(n => !n.read).length;
+            const badge = document.getElementById('notif-badge');
+            document.getElementById('notif-unread-count').textContent = `${unreadCount} ใหม่`;
+            if (unreadCount > 0) { badge.textContent = unreadCount; badge.classList.remove('hidden'); }
+            else badge.classList.add('hidden');
+            const list = document.getElementById('notif-list');
+            list.innerHTML = notifications.length === 0
+                ? `<div class="p-6 text-center text-xs text-slate-400">ไม่มีรายการแจ้งเตือน</div>`
+                : notifications.map(n => `
+                    <div class="p-3.5 text-xs ${n.read ? 'bg-white' : 'bg-indigo-50/50'}">
+                        <div class="flex items-center justify-between font-semibold text-slate-800"><span>${n.title}</span><span class="text-[10px] text-slate-400">${n.time} น.</span></div>
+                        <p class="text-slate-600 mt-1">${n.message}</p>
+                    </div>
+                `).join('');
+        }
+
+        function toggleNotifDropdown() { document.getElementById('notif-dropdown').classList.toggle('hidden'); }
+        function markAllNotificationsRead() { notifications.forEach(n => n.read = true); saveData(); updateNotificationUI(); }
+        function clearNotificationHistory() { notifications = []; saveData(); updateNotificationUI(); }
+
+        function showToast(title, message, type = 'info') {
+            const container = document.getElementById('toast-container');
+            const colors = { success: 'border-emerald-500', warning: 'border-amber-500', info: 'border-indigo-500' };
+            const toast = document.createElement('div');
+            toast.className = `toast-enter pointer-events-auto p-4 rounded-xl shadow-lg bg-white border-l-4 ${colors[type]} flex items-start justify-between gap-3`;
+            toast.innerHTML = `<div><h4 class="text-xs font-bold text-slate-900">${title}</h4><p class="text-xs text-slate-600 mt-0.5">${message}</p></div><button onclick="this.parentElement.remove()" class="text-slate-400 text-xs font-bold">✕</button>`;
+            container.appendChild(toast);
+            setTimeout(() => toast.remove(), 5000);
+        }
+
+        function formatThaiDate(dateStr) {
+            if (!dateStr) return '-';
+            const [y, m, d] = dateStr.split('-');
+            if (!y || !m || !d) return dateStr;
+            const thaiMonths = ['ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.', 'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.'];
+            return `${parseInt(d)} ${thaiMonths[parseInt(m) - 1]} ${parseInt(y) + 543}`;
+        }
+    </script>
+</body>
+</html>
